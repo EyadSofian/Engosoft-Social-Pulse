@@ -21,6 +21,8 @@ import type { ObservedPost, PlanPlatform } from './types.js';
 import { EXCLUDED_ROUTES, matchReadable, readableRoutes } from './nod-mcp-catalog.js';
 import { SLICE_INPUT_PROPERTIES, sliceJson } from './mcp-json-slice.js';
 import { internalHeaders, selfOrigin } from './internal-caller.js';
+import { contentMedia, publicMediaUrl } from './social/media.js';
+import { canSee, getContent } from './workspace.js';
 
 type Ctx = { user: AuthUser; app: express.Express };
 type Tool = McpTool<Ctx>;
@@ -65,6 +67,7 @@ const postView = (post: ObservedPost) => ({
   publishedAt: post.publishedAt,
   contentType: post.contentType,
   permalink: post.permalink,
+  thumbnail: post.thumbnail,
   metrics: post.metrics,
   engagementRate: engagementRate(post),
 });
@@ -364,12 +367,40 @@ const getEndpoint: Tool = {
   },
 };
 
+const contentMediaTool: Tool = {
+  name: 'pulse_content_media',
+  title: 'Get the images and video of a Mobde3 content item',
+  description: 'Returns temporary download URLs for files attached to one content item. Use an ID from pulse_get /api/content. Only use when the user asks for the media. Links expire in 15 minutes and anyone with a link can open it until then.',
+  inputSchema: {
+    type: 'object',
+    properties: { contentId: { type: 'string', description: 'ID of the Mobde3 content item.' } },
+    required: ['contentId'],
+    additionalProperties: false,
+  },
+  annotations: { readOnlyHint: true, idempotentHint: false, openWorldHint: false },
+  run: async (args, ctx) => {
+    const id = optString(args, 'contentId');
+    if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(id)) throw new McpToolError('Use a content ID from /api/content.');
+    const item = await getContent(id);
+    if (!item || !canSee(ctx.user, item)) throw new McpToolError('Content item not found.');
+    if (!/^https:\/\//i.test(process.env.APP_URL || '') || Buffer.from(process.env.TOKEN_ENCRYPTION_KEY || '', 'base64').length !== 32) {
+      throw new McpToolError('Media downloads are unavailable on this deployment.');
+    }
+    const ttlMs = 15 * 60_000;
+    const media = (await contentMedia(item.id)).map(({ id, type, mimeType, role, bytes, width, height, duration }) => {
+      const url = publicMediaUrl(id, ttlMs);
+      return { id, type, mimeType, role, bytes, width, height, duration, url, expiresAt: new Date(Number(new URL(url).searchParams.get('expires'))).toISOString() };
+    });
+    return { contentId: item.id, title: item.title, media };
+  },
+};
+
 export const SOCIAL_PULSE_MCP: McpServerSpec<Ctx> = {
   name: 'engosoft-social-pulse',
   version: '1.0.0',
   instructions:
     "Engosoft Social Pulse: organic social media (Facebook, Instagram, TikTok, Snapchat, YouTube, LinkedIn), the content calendar and website traffic from GA4. Start with pulse_overview. For everything a tab shows (every post, YouTube channel analytics, insights, publishing, campaigns, radar) use pulse_list_endpoints then pulse_get. Null metrics mean the platform did not report them, never zero. Times are in the business time zone (Africa/Cairo by default). pulse_create_draft only adds a draft; approving, scheduling and publishing stay with the team in the app.",
-  tools: [overview, listPosts, calendar, alertsTool, websiteTool, listEndpoints, getEndpoint, createDraft],
+  tools: [overview, listPosts, calendar, alertsTool, websiteTool, listEndpoints, getEndpoint, contentMediaTool, createDraft],
 };
 
 async function resolveContext(req: express.Request): Promise<Ctx | { error: string; status: number }> {

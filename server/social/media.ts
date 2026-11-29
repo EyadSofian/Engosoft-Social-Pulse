@@ -101,7 +101,10 @@ export async function resolveMedia(item:StoredContent,urls:string[]):Promise<Pre
  return result;
 }
 const signature=(id:string,exp:string)=>createHmac('sha256',Buffer.from(process.env.TOKEN_ENCRYPTION_KEY||'','base64')).update(`social-media:${id}:${exp}`).digest('base64url');
-export function publicMediaUrl(id:string) {const exp=String(Date.now()+24*3600_000);return `${process.env.APP_URL}/api/social/media/${id}?expires=${exp}&signature=${signature(id,exp)}`;}
+export function publicMediaUrl(id: string, ttlMs = 24 * 3600_000) {
+ const exp = String(Date.now() + ttlMs);
+ return `${process.env.APP_URL?.replace(/\/+$/, '')}/api/social/media/${id}?expires=${exp}&signature=${signature(id, exp)}`;
+}
 export function validMediaSignature(id:string,exp:string,sig:string) {return /^\d+$/.test(exp)&&Number(exp)>Date.now()&&Number(exp)<=Date.now()+24*3600_000&&signature(id,exp)===sig;}
 export function validateMedia(provider:SocialProvider,input:PublishInput,media:Media[],caption:string) {
  if(provider==='linkedin'){if(input.mode!=='direct'||caption.length>3000)throw new Error('LinkedIn requires direct publishing and a caption up to 3,000 characters.');if(input.kind==='carousel'&&media.some(m=>m.type!=='image'))throw new Error('LinkedIn carousels contain images only.');if(new Set(media.map(m=>m.url)).size!==media.length)throw new Error('Select each LinkedIn media item only once.');}
