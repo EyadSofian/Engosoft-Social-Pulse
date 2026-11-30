@@ -186,3 +186,46 @@ test('LinkedIn validates caption length, photo-only carousels and direct deliver
   const video = { url: '/api/social/assets/v', type: 'video' as const, mimeType: 'video/mp4', bytes: 500, width: 1080, height: 1920, duration: 10 };
   assert.throws(() => validateMedia('linkedin', { ...text, kind: 'carousel' }, [video, video], 'Text'), /images only/);
 });
+
+test('a LinkedIn carousel uploads one portrait PDF and publishes it with the post title', async () => {
+  const [{ PDFDocument, PDFDict, PDFName, PDFRawStream }, { default: sharp }, { attachImage }] = await Promise.all([
+    import('pdf-lib'), import('sharp'), import('../server/social/media'),
+  ]);
+  const title = 'Ordered PDF';
+  const draft = await ws.createContent(admin, { title, channels: ['linkedin'], captions: { linkedin: title }, creative: null });
+  const images = await Promise.all(['#0000ff', '#ff0000'].map(background =>
+    sharp({ create: { width: 1080, height: 1350, channels: 3, background } }).jpeg().toBuffer()));
+  const blue = await attachImage(draft.id, images[0]);
+  const red = await attachImage(draft.id, images[1]);
+  const fallback = globalThis.fetch;
+  let uploaded: Buffer | undefined;
+  globalThis.fetch = async (url, init) => {
+    const target = new URL(String(url));
+    if (target.pathname === '/api/v1/media/presign') {
+      assert.equal(JSON.parse(String(init?.body)).contentType, 'application/pdf');
+      return Response.json({ uploadUrl: 'https://zernio.r2.cloudflarestorage.com/temp/carousel.pdf', publicUrl: 'https://media.zernio.com/temp/carousel.pdf' });
+    }
+    if (target.hostname === 'zernio.r2.cloudflarestorage.com') {
+      assert.equal(init?.method, 'PUT');
+      uploaded = Buffer.from(init?.body as unknown as Uint8Array);
+      return new Response(null, { status: 200 });
+    }
+    return fallback(url, init);
+  };
+  try {
+    const job = await publishing.publish(admin, { ...input(draft.id), kind: 'document', media: [red, blue] });
+    assert.equal(job.state, 'published', job.error);
+    const body = JSON.parse(String(writes.at(-1)?.body));
+    assert.deepEqual(body.mediaItems, [{ type: 'document', url: 'https://media.zernio.com/temp/carousel.pdf' }]);
+    assert.deepEqual(body.platforms[0].platformSpecificData, { documentTitle: title });
+    assert.ok(uploaded);
+    const pdf = await PDFDocument.load(uploaded);
+    assert.deepEqual(pdf.getPages().map(page => page.getSize()), [{ width: 1080, height: 1350 }, { width: 1080, height: 1350 }]);
+    for (const [index, page] of pdf.getPages().entries()) {
+      const imagesOnPage = page.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+      const slide = imagesOnPage.lookup(imagesOnPage.keys()[0]);
+      assert.ok(slide instanceof PDFRawStream);
+      assert.deepEqual(Buffer.from(slide.getContents()), images[1 - index]);
+    }
+  } finally { globalThis.fetch = fallback; }
+});

@@ -2,29 +2,29 @@ import type { PostSizeId } from '../post-design/templates';
 import { PUBLISHING_PRESETS, type PublishingPreset } from '../../domain/output-presets';
 
 /**
- * Every platform's delivered size. Feed platforms share the 4:5 master (the size Instagram, Facebook and LinkedIn
- * all display best in the feed); vertical platforms get a 9:16 version with interface-safe zones; the website gets
+ * Facebook defaults to a square. Instagram and LinkedIn use the 4:5 feed master.
+ * Vertical platforms get a 9:16 version with interface-safe zones. The website gets
  * a 1.91:1 banner that also works as the link preview image.
  */
 export const PLATFORM_FORMATS = {
   youtube: { label: 'YouTube', format: 'Thumbnail 16:9', master: 'video', width: 1280, height: 720, sizeId: 'video-wide', copyLimit: 500, headlineLimit: 70 },
   instagram: { label: 'Instagram', format: 'Feed 4:5', master: 'feed', width: 1080, height: 1350, sizeId: 'portrait', copyLimit: 220, headlineLimit: 70 },
-  facebook: { label: 'Facebook', format: 'Feed 4:5', master: 'feed', width: 1080, height: 1350, sizeId: 'portrait', copyLimit: 360, headlineLimit: 85 },
+  facebook: { label: 'Facebook', format: 'Feed 1:1', master: 'square', width: 1080, height: 1080, sizeId: 'square', copyLimit: 360, headlineLimit: 85 },
   linkedin: { label: 'LinkedIn', format: 'Feed 4:5', master: 'feed', width: 1080, height: 1350, sizeId: 'portrait', copyLimit: 350, headlineLimit: 75 },
   x: { label: 'X', format: 'Feed 4:5', master: 'feed', width: 1080, height: 1350, sizeId: 'portrait', copyLimit: 200, headlineLimit: 70 },
   whatsapp: { label: 'WhatsApp', format: 'Status 9:16', master: 'story', width: 1080, height: 1920, sizeId: 'story', copyLimit: 120, headlineLimit: 50 },
   tiktok: { label: 'TikTok', format: 'Vertical 9:16', master: 'story', width: 1080, height: 1920, sizeId: 'story', copyLimit: 100, headlineLimit: 48 },
   snapchat: { label: 'Snapchat', format: 'Vertical 9:16', master: 'story', width: 1080, height: 1920, sizeId: 'story', copyLimit: 80, headlineLimit: 44 },
   website: { label: 'Website', format: 'Banner 1.91:1', master: 'landscape', width: 1200, height: 630, sizeId: 'facebook-wide', copyLimit: 600, headlineLimit: 90 },
-} as const satisfies Record<string, { label: string; format: string; master: 'feed' | 'story' | 'landscape' | 'video'; width: number; height: number; sizeId: PostSizeId; copyLimit: number; headlineLimit: number }>;
-export type CreativeMaster = 'feed' | 'story' | 'landscape' | 'video';
+} as const satisfies Record<string, { label: string; format: string; master: 'feed' | 'square' | 'story' | 'landscape' | 'video'; width: number; height: number; sizeId: PostSizeId; copyLimit: number; headlineLimit: number }>;
+export type CreativeMaster = 'feed' | 'square' | 'story' | 'landscape' | 'video';
 /** The format generated first: feed when any feed platform is chosen, else vertical, else the website banner. */
 export const masterFormat = (platforms: readonly CreativePlatform[]): CreativeMaster =>
-  platforms.some((p) => PLATFORM_FORMATS[p].master === 'feed') ? 'feed' : platforms.some((p) => PLATFORM_FORMATS[p].master === 'story') ? 'story' : platforms.some(p => PLATFORM_FORMATS[p].master === 'video') ? 'video' : 'landscape';
+  platforms.some((p) => PLATFORM_FORMATS[p].master === 'feed') ? 'feed' : platforms.some((p) => PLATFORM_FORMATS[p].master === 'square') ? 'square' : platforms.some((p) => PLATFORM_FORMATS[p].master === 'story') ? 'story' : platforms.some(p => PLATFORM_FORMATS[p].master === 'video') ? 'video' : 'landscape';
 /** Extra formats to adapt the master into for the chosen platforms. */
 export const extraFormats = (platforms: readonly CreativePlatform[]): CreativeMaster[] => {
   const master = masterFormat(platforms);
-  return (['story', 'landscape', 'video'] as const).filter((format) => format !== master && platforms.some((p) => PLATFORM_FORMATS[p].master === format));
+  return (['square', 'story', 'landscape', 'video'] as const).filter((format) => format !== master && platforms.some((p) => PLATFORM_FORMATS[p].master === format));
 };
 export type CreativePlatform = keyof typeof PLATFORM_FORMATS;
 export const CREATIVE_PLATFORMS = Object.keys(PLATFORM_FORMATS) as CreativePlatform[];
@@ -47,14 +47,14 @@ export function buildPlatformVariants(platforms: CreativePlatform[], master: { h
 
 /** The sizes ticked when a platform is chosen: what a post needs to go out there. More can be ticked on the Create page. */
 export const DEFAULT_SIZES: Record<CreativePlatform, string[]> = {
-  facebook: ['facebook-feed'], instagram: ['instagram-feed'], linkedin: ['linkedin-feed'], x: ['x-portrait'],
+  facebook: ['facebook-square'], instagram: ['instagram-feed'], linkedin: ['linkedin-feed'], x: ['x-portrait'],
   whatsapp: ['whatsapp-status'], tiktok: ['tiktok-photo'], snapchat: ['snapchat-story'], youtube: ['youtube-thumbnail-hd'], website: ['website-banner'],
 };
 export const defaultSizes = (platforms: readonly CreativePlatform[]) => platforms.flatMap((p) => DEFAULT_SIZES[p]);
 
-export const MASTER_SIZE: Record<CreativeMaster, { width: number; height: number }> = { feed: { width: 1080, height: 1350 }, story: { width: 1080, height: 1920 }, landscape: { width: 1200, height: 630 }, video: { width: 1280, height: 720 } };
-const MASTERS = ['feed', 'story', 'landscape', 'video'] as const;
-/** The master format a size is, when its pixels are one of the four master canvases. */
+export const MASTER_SIZE: Record<CreativeMaster, { width: number; height: number }> = { feed: { width: 1080, height: 1350 }, square: { width: 1080, height: 1080 }, story: { width: 1080, height: 1920 }, landscape: { width: 1200, height: 630 }, video: { width: 1280, height: 720 } };
+const MASTERS = ['feed', 'square', 'story', 'landscape', 'video'] as const;
+/** The master format a size is, when its pixels are one of the master canvases. */
 export const masterOf = (width: number, height: number): CreativeMaster | null => MASTERS.find((m) => MASTER_SIZE[m].width === width && MASTER_SIZE[m].height === height) ?? null;
 /** Master formats the ticked sizes of these platforms can be designed at, feed first. */
 export const masterChoices = (platforms: readonly CreativePlatform[], chosen: readonly string[]): CreativeMaster[] =>

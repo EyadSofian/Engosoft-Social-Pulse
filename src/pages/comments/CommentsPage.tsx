@@ -9,6 +9,7 @@ import { Field, SearchInput, Select } from '../../components/forms/Field';
 import { Button, ButtonLink } from '../../components/ui/Button';
 import { Card, CardBody, CardHeader } from '../../components/ui/Card';
 import { useAuth } from '../../features/auth/AuthProvider';
+import { ReplyTemplateLibrary } from '../../features/social-comments/ReplyTemplateLibrary';
 import { PostComments } from '../../features/social-comments/PostComments';
 import { isCommentPlatform } from '../../domain/social-comments';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -54,6 +55,7 @@ export function CommentsPage() {
     <PageHeader title={title}
       description={t('Read and reply to public comments on Facebook, Instagram, LinkedIn, TikTok and YouTube.', 'تابع تعليقات الجمهور ورد عليها على Facebook وInstagram وLinkedIn وTikTok وYouTube.')}
       actions={can('connections.manage') && <ButtonLink to="/connections" size="sm">{t('Connections', 'ربط المنصات')}</ButtonLink>} />
+    <ReplyTemplateLibrary />
     <LiveGate>
       {posts.length ? <div className="comment-workspace" data-post-open={Boolean(selected)}>
         <Card className="comment-workspace__list">

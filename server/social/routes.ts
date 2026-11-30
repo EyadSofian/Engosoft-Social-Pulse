@@ -4,6 +4,7 @@ import express from 'express';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { db } from '../db.js';
+import { CAROUSEL_LIMITS } from '../../src/domain/calendar-post.js';
 import { hasCommentOAuth } from '../../src/domain/social-comments.js';
 import { registerCommentRoutes } from './comment-routes.js';
 import { requirePermission, userCan } from '../auth.js';
@@ -12,21 +13,23 @@ import { registerSocialOAuth, socialProviders } from './oauth.js';
 import { disconnect, getAccount, listAccounts } from './store.js';
 import { capabilities, requiredCapability } from './capabilities.js';
 import { configuredCallback } from './oauth.js';
-import { attachImage, contentMedia, expiredContentMedia, validMediaSignature } from './media.js';
+import { attachImage, contentMedia, expiredContentMedia, resolveMedia, validMediaSignature } from './media.js';
 import { attachVideoStream, cancelVideoUpload, finishVideoUpload, startVideoUpload, writeVideoChunk } from './video-upload.js';
 import { StorageError } from '../storage.js';
 import { contentJobs, getJob, publish, checkJob, reconcileJob } from './publishing.js';
+import replyTemplates from '../data/reply-templates.json' with { type: 'json' };
+import { carouselPdf } from './carousel-pdf.js';
 import { creatorInfo } from './publish-providers.js';
 import { IdentityConfirmationRequired, publishingServices, hybridConfigured, hybridSummary, connectPublishingService, checkPublishingService, hybridCreator } from './hybrid.js';
 import { runSync } from '../sync.js';
-import { cancelPublication, publishingBoard, publishNow, publishTargets, schedulePublication } from './queue.js';
+import { cancelPublication, publishingBoard, publishNow, publishTargets, schedulePreparedPublications, schedulePublication } from './queue.js';
 import { contentQueue } from './store.js';
 import { WorkspaceError } from '../workspace.js';
 import { youtubeAnalytics, youtubeBreakdowns, youtubeDateRange, youtubeInsights, youtubePublishedVideoTotals } from '../connectors/youtube.js';
 import { YOUTUBE_ANALYTICS_PERIODS } from '../../src/domain/youtube-analytics.js';
 import { getObserved } from '../store.js';
 import type { PublishInput, SocialProvider } from './types.js';
-const inputSchema=z.object({contentId:z.string().min(1),accountId:z.string().min(1),kind:z.enum(['text','image','video','carousel']),media:z.array(z.object({url:z.string().max(2048)})).max(35).default([]),mode:z.enum(['direct','draft']).default('direct'),privacy:z.string().optional(),categoryId:z.string().regex(/^\d+$/).optional(),tags:z.array(z.string().max(100)).max(50).optional(),madeForKids:z.boolean().optional(),disableComment:z.boolean().optional(),disableDuet:z.boolean().optional(),disableStitch:z.boolean().optional(),brandContent:z.boolean().optional(),brandOrganic:z.boolean().optional(),retry:z.boolean().optional(),snapTarget:z.enum(['story','spotlight']).optional(),locale:z.string().regex(/^[a-z]{2}_[A-Z]{2}$/).optional(),bufferDefaultsConsent:z.boolean().optional(),isAiGenerated:z.boolean().optional(),photoCoverIndex:z.number().int().min(0).max(34).optional(),autoAddMusic:z.boolean().optional(),consent:z.literal(true)});
+const inputSchema=z.object({contentId:z.string().min(1),accountId:z.string().min(1),kind:z.enum(['text','image','video','carousel','document','story']),media:z.array(z.object({url:z.string().max(2048)})).max(35).default([]),mode:z.enum(['direct','draft']).default('direct'),privacy:z.string().optional(),categoryId:z.string().regex(/^\d+$/).optional(),tags:z.array(z.string().max(100)).max(50).optional(),madeForKids:z.boolean().optional(),disableComment:z.boolean().optional(),disableDuet:z.boolean().optional(),disableStitch:z.boolean().optional(),brandContent:z.boolean().optional(),brandOrganic:z.boolean().optional(),retry:z.boolean().optional(),snapTarget:z.enum(['story','spotlight']).optional(),locale:z.string().regex(/^[a-z]{2}_[A-Z]{2}$/).optional(),bufferDefaultsConsent:z.boolean().optional(),isAiGenerated:z.boolean().optional(),photoCoverIndex:z.number().int().min(0).max(34).optional(),autoAddMusic:z.boolean().optional(),consent:z.literal(true)});
 let syncRunning:Promise<unknown>|null=null;
 /** Writes come only from this app's own pages: the APP_URL origin, or the host the request was sent to (the Vite proxy in development). */
 const sameOriginWrites:express.RequestHandler=(req,res,next)=>{
@@ -39,6 +42,10 @@ export function registerSocialRoutes(app:express.Express) {
  app.use('/api/social',sameOriginWrites);
  app.use('/api/publishing',sameOriginWrites);
  registerCommentRoutes(app);
+ app.get('/api/social/comments/reply-templates',(_req,res)=>{
+  res.setHeader('Cache-Control','private, no-cache');
+  res.json(replyTemplates);
+ });
  const failed=(res:express.Response,e:unknown)=>res.status(e instanceof WorkspaceError?e.status:409).json({error:e instanceof Error?e.message:'Publishing unavailable.'});
  app.get('/api/publishing',async(req,res)=>{
   if(!userCan(req.user!,'content.publish')&&!userCan(req.user!,'content.schedule'))return res.status(403).json({error:'Permission required.'});
@@ -59,6 +66,16 @@ export function registerSocialRoutes(app:express.Express) {
   const body=z.object({accountIds:z.array(z.string().min(1).max(200)).min(1).max(20),at:z.iso.datetime().optional(),consent:z.literal(true)}).safeParse(req.body);
   if(!body.success)return res.status(400).json({error:'اختر الحسابات وأكّد النشر.'});
   try{const id=String(req.params.contentId);res.json(body.data.at?{queue:await schedulePublication(req.user!,id,body.data.accountIds,body.data.at)}:{results:await publishNow(req.user!,id,body.data.accountIds)});}catch(e){failed(res,e);}
+ });
+ app.post('/api/publishing/:contentId/schedule-format',async(req,res)=>{
+  const body=z.object({inputs:z.array(inputSchema).min(1).max(20),at:z.iso.datetime()}).safeParse(req.body);
+  if(!body.success||new Set(body.data.inputs.map(input=>input.accountId)).size!==body.data.inputs.length)
+   return res.status(400).json({error:'اختر الحسابات والميديا والميعاد وأكّد النشر.'});
+  try {
+   const id=String(req.params.contentId);
+   await schedulePreparedPublications(req.user!,id,body.data.inputs as PublishInput[],body.data.at);
+   res.json({queue:await contentQueue(id)});
+  }catch(e){failed(res,e);}
  });
  app.post('/api/publishing/:contentId/cancel',async(req,res)=>{
   try{res.json({queue:await cancelPublication(req.user!,String(req.params.contentId))});}catch(e){failed(res,e);}
@@ -203,9 +220,24 @@ export function registerSocialRoutes(app:express.Express) {
   const id=String(req.params.id);if(!validMediaSignature(id,String(req.query.expires||''),String(req.query.signature||'')))return res.status(404).end();
   const r=await db.get<{path:string}>("SELECT path FROM social_media WHERE id=? AND storage_state='active'",[id]);if(!r)return res.status(404).end();res.sendFile(r.path,{headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer'}});
  });
+ app.post('/api/social/content/:id/carousel.pdf',async(req,res)=>{
+  const item=await getContent(String(req.params.id));if(!item||!canSee(req.user!,item))return res.status(404).end();
+  const [min,max]=CAROUSEL_LIMITS.linkedin!;
+  const selected=z.object({urls:z.array(z.string().max(2048)).min(min).max(max)}).safeParse(req.body);
+  if(!selected.success)return res.status(400).json({error:'اختر صور الكاروسيل بالترتيب.'});
+  try{
+   const pdf=await carouselPdf(await resolveMedia(item,selected.data.urls),item.title);
+   res.setHeader('Cache-Control','no-store');res.type('pdf').attachment('linkedin-carousel.pdf').send(pdf);
+  }catch(e){failed(res,e);}
+ });
  app.post('/api/social/publish',requirePermission('content.publish'),async(req,res)=>{
   const parsed=inputSchema.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:'Choose approved content, an account, media options and explicit consent.'});
-  try{res.json(await publish(req.user!,parsed.data as PublishInput));}catch(e){res.status(409).json({error:e instanceof Error?e.message:'Publishing unavailable.'});}
+  try{
+   const job=await publish(req.user!,parsed.data as PublishInput);
+   if(job.state!=='failed')await db.run("UPDATE social_publish_queue SET state='cancelled',job_id=?,error=?,updated_at=? WHERE content_id=? AND account_id=? AND state='queued'",
+     [job.id,'Submitted from the publish window.',new Date().toISOString(),job.contentId,job.accountId]);
+   res.json(job);
+  }catch(e){res.status(409).json({error:e instanceof Error?e.message:'Publishing unavailable.'});}
  });
  app.post('/api/social/jobs/:id/reconcile',requirePermission('content.publish'),async(req,res)=>{
   const parsed=z.object({externalId:z.string().min(1).max(200),consent:z.literal(true)}).safeParse(req.body);if(!parsed.success)return res.status(400).json({error:'Select a published ID and confirm that it is this content.'});
@@ -217,7 +249,7 @@ export function registerSocialRoutes(app:express.Express) {
  });
 }
 function requirements(p:SocialProvider) {
- if(p==='linkedin')return ['Authorize the organization page in Zernio, then select it here. A Zernio key needs Accounts, Publishing and Analytics. Text, images, image carousels and MP4 videos are supported; PDF documents are not supported in this app yet. Zernio manages OAuth refresh; reconnect there if LinkedIn revokes access.'];
+ if(p==='linkedin')return ['Authorize the organization page in Zernio, then select it here. A Zernio key needs Accounts, Publishing and Analytics. Supports text, images, MP4 videos and PDF document carousels. Zernio manages OAuth refresh; reconnect there if LinkedIn revokes access.'];
  if(p==='facebook')return ['Meta Page authorization: pages_read_engagement; publishing additionally requires pages_manage_posts and CREATE_CONTENT Page task.'];
  if(p==='instagram')return ['Linked Instagram Professional account; instagram_basic, instagram_manage_insights; publishing additionally requires instagram_content_publish and Page publishing authorization when required.'];
  if(p==='tiktok')return ['Display API consent does not permit publishing. Enable Content Posting API; authorize video.publish or video.upload separately. Unaudited Direct Post is SELF_ONLY. General access requires app review and demonstration video.'];

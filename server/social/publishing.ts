@@ -13,7 +13,7 @@ import { poll, publishInstagramContainer, submit, PublicationValidationError } f
 import { ProviderError } from './http.js';
 import { hybridConfigured, hybridRoutes, pollHybrid, submitHybrid, validateHybrid } from './hybrid.js';
 import type { PublishInput, PublishJob, PublishResult } from './types.js';
-const toJob=(r:Record<string,any>):PublishJob=>({id:r.id,attempt:Number(r.attempt||1),contentId:r.content_id,accountId:r.account_id,provider:r.provider,actorId:r.actor_id,state:r.state,remoteId:r.remote_id||undefined,externalId:r.external_id||undefined,url:r.url||undefined,error:r.error||undefined,errorCode:r.error_code||undefined,retryable:Boolean(r.retryable),retryAfter:r.retry_after||undefined,phase:r.phase||undefined,createdAt:r.created_at,updatedAt:r.updated_at});
+const toJob=(r:Record<string,any>):PublishJob=>({id:r.id,attempt:Number(r.attempt||1),contentId:r.content_id,accountId:r.account_id,provider:r.provider,actorId:r.actor_id,kind:r.kind||undefined,state:r.state,remoteId:r.remote_id||undefined,externalId:r.external_id||undefined,url:r.url||undefined,error:r.error||undefined,errorCode:r.error_code||undefined,retryable:Boolean(r.retryable),retryAfter:r.retry_after||undefined,phase:r.phase||undefined,createdAt:r.created_at,updatedAt:r.updated_at});
 export const getJob=async(id:string)=>{const r=await db.get('SELECT * FROM social_publish_jobs WHERE id=?',[id]);return r?toJob(r):undefined;};
 export const contentJobs=async(contentId:string)=>(await db.all('SELECT * FROM social_publish_jobs WHERE content_id=? ORDER BY created_at DESC,attempt DESC',[contentId])).map(toJob);
 export const recentJobs=async(limit=60)=>(await db.all('SELECT * FROM social_publish_jobs ORDER BY updated_at DESC LIMIT ?',[limit])).map(toJob);
@@ -25,7 +25,11 @@ export async function publish(user:AuthUser,input:PublishInput):Promise<PublishJ
  let item=await getContent(input.contentId);const account=await getAccount(input.accountId);
  if(!item||!canSee(user,item))throw new Error('Content unavailable.');
  if(!account||account.status!=='connected'||!item.channels.includes(account.provider))throw new Error('Select a connected account for an approved channel.');
- const existing=await db.get('SELECT * FROM social_publish_jobs WHERE content_id=? AND account_id=? ORDER BY attempt DESC LIMIT 1',[item.id,account.id]);if(existing&&(!input.retry||existing.state!=='failed'))return toJob(existing);
+ const existing=await db.get('SELECT * FROM social_publish_jobs WHERE content_id=? AND account_id=? ORDER BY attempt DESC LIMIT 1',[item.id,account.id]);if(existing&&(!input.retry||existing.state!=='failed')) {
+  if(existing.kind && existing.kind!==input.kind)throw new Error('An existing publication uses a different format for this account.');
+  if(!existing.kind && ['story','document','carousel'].includes(input.kind) && existing.state!=='failed')throw new Error('This account already has a publication for the post. Open publishing history.');
+  return toJob(existing);
+ }
  // The publisher's own publish is the approval; already-live posts may still reach their other accounts.
  item=await approveForPublishing(user,item);
  if(!['approved','scheduled','published'].includes(item.status))throw new Error('This post is cancelled or archived. Restore it before publishing.');
@@ -46,10 +50,14 @@ export async function publish(user:AuthUser,input:PublishInput):Promise<PublishJ
  const latest=await getContent(item.id);if(!latest||latest.updatedAt!==item.updatedAt||!['approved','scheduled','published'].includes(latest.status))throw new Error('Approval changed. Review this content again before publishing.');
  const now=new Date().toISOString(),id=randomUUID(),attempt=Number(existing?.attempt||0)+1;
  // Database uniqueness arbitrates across requests/replicas before any remote write.
- const inserted=await db.run('INSERT INTO social_publish_jobs(id,content_id,account_id,provider,actor_id,state,phase,created_at,updated_at,attempt) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(content_id,account_id,attempt) DO NOTHING',[id,item.id,account.id,account.provider,user.id,'processing',hybrid?'hybrid:starting':'submitting',now,now,attempt]);
- if(!inserted.changes)return toJob((await db.get('SELECT * FROM social_publish_jobs WHERE content_id=? AND account_id=? ORDER BY attempt DESC LIMIT 1',[item.id,account.id]))!);
+ const inserted=await db.run('INSERT INTO social_publish_jobs(id,content_id,account_id,provider,actor_id,state,phase,created_at,updated_at,attempt,kind) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(content_id,account_id,attempt) DO NOTHING',[id,item.id,account.id,account.provider,user.id,'processing',hybrid?'hybrid:starting':'submitting',now,now,attempt,input.kind]);
+ if(!inserted.changes) {
+  const saved=toJob((await db.get('SELECT * FROM social_publish_jobs WHERE content_id=? AND account_id=? AND attempt=?',[item.id,account.id,attempt]))!);
+  if(saved.kind!==input.kind)throw new Error('Another publication already started for this account in a different format.');
+  return saved;
+ }
  const job=(await getJob(id))!;
- try {await updateJob(id,account.provider==='linkedin'?await submitLinkedIn(account,input,caption,media,job,r=>updateJob(id,r),preparedCover):hybrid?await submitHybrid(account,input,caption,media,job,r=>updateJob(id,r),item.title,preparedCover):await submit(account,input,caption,item.title,media,job,r=>updateJob(id,r),preparedCover));}
+ try {await updateJob(id,account.provider==='linkedin'?await submitLinkedIn(account,input,caption,media,job,r=>updateJob(id,r),preparedCover,item.title):hybrid?await submitHybrid(account,input,caption,media,job,r=>updateJob(id,r),item.title,preparedCover):await submit(account,input,caption,item.title,media,job,r=>updateJob(id,r),preparedCover));}
  catch(e) {
   const latest=(await getJob(id))!;
   // Transport/server errors can hide a successful write; keep the job and remote handle for reconciliation.
@@ -72,10 +80,11 @@ async function check(id:string) {
  const lock=await db.run('UPDATE social_publish_jobs SET updated_at=? WHERE id=? AND updated_at=?',[new Date().toISOString(),id,job.updatedAt]);if(!lock.changes)return (await getJob(id))!;
  try {
   let result=account.provider==='linkedin'?await pollLinkedIn(account,job):job.phase?.startsWith('hybrid:')?await pollHybrid(job):await poll(account,job);
-  if(account.provider==='instagram'&&result.phase==='instagram_ready') {
-   await updateJob(id,{state:'processing',phase:'instagram_publishing'});
+  if(account.provider==='instagram'&&(result.phase==='instagram_ready'||result.phase==='instagram_story_ready')) {
+   const story=result.phase==='instagram_story_ready';
+   await updateJob(id,{state:'processing',phase:story?'instagram_story_publishing':'instagram_publishing'});
    const externalId=await publishInstagramContainer(account,job);
-   await updateJob(id,{state:'processing',externalId,phase:'instagram_verifying'});
+   await updateJob(id,{state:'processing',externalId,phase:story?'instagram_story_verifying':'instagram_verifying'});
    result=await poll(account,(await getJob(id))!);
   }
   await updateJob(id,result);await recordEvidence(id);

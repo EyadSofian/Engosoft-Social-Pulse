@@ -51,19 +51,20 @@ export type TextMode = 'typeset' | 'model';
 export const textModeFor = (brief: CreativeBriefPlan, env: NodeJS.ProcessEnv = process.env): TextMode =>
   brief.engine && env.CREATIVE_TEXT_MODE?.trim() === 'typeset' ? 'typeset' : 'model';
 
-export type CreativeFormat = 'feed' | 'story' | 'landscape' | 'video';
+export type CreativeFormat = 'feed' | 'square' | 'story' | 'landscape' | 'video';
 /** Generation size (model) and output size (platform). Same aspect ratio, so nothing is cropped away. */
 const master = (key: CreativeFormat, width: number, height: number, title: string, seen: string, safeArea: SafeArea = { top: 0, right: 0, bottom: 0, left: 0 }) =>
   ({ generation: generationSizeFor(width, height).size, output: { width, height }, label: describeCanvas({ id: key, title, seen, width, height, safe: safeArea }), safeArea, reservedCorner: 'top-left' as Corner });
 export const CREATIVE_FORMATS: Record<CreativeFormat, { generation: string; output: { width: number; height: number }; label: string; safeArea: SafeArea; reservedCorner: Corner }> = {
-  feed: master('feed', 1080, 1350, 'Feed post 4:5', 'Seen in the Facebook, Instagram, LinkedIn and X feeds, mostly on phones: the tallest image every one of them shows uncropped.'),
+  feed: master('feed', 1080, 1350, 'Feed post 4:5', 'Seen in the Instagram, LinkedIn and X feeds, mostly on phones.'),
+  square: master('square', 1080, 1080, 'Square feed post 1:1', 'Seen primarily in the Facebook feed on phones.'),
   video: master('video', 1280, 720, 'YouTube video thumbnail 16:9', 'Seen on YouTube as a small thumbnail beside other videos: a big face or object and very few large words.'),
   landscape: master('landscape', 1200, 630, 'Website article banner and link preview 1.91:1', 'Seen as the Engosoft website article banner and as the link preview when the page is shared.'),
   story: master('story', 1080, 1920, 'Story / status 9:16', 'Seen full-screen on a phone in WhatsApp status and Instagram or Facebook stories, under the platform interface.', { top: 270, right: 65, bottom: 390, left: 65 }),
 };
 
 /**
- * The canvas a design is made for: one of the four master formats, or any publishing size from the catalogue
+ * The canvas a design is made for: one of the master formats, or any publishing size from the catalogue
  * (`instagram-grid`, `x-header`…). Sizes recompose an approved master; they are never stretched or cropped from it.
  */
 export type CanvasTarget = CreativeFormat | (string & {});

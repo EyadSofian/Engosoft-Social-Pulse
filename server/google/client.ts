@@ -139,13 +139,14 @@ export class GoogleClient {
 
 export function chooseDriveMedia(files: DriveFile[], type: string): DriveFile[] {
   const image = (f: DriveFile) => ['image/jpeg', 'image/png', 'image/webp'].includes(f.mimeType);
-  const selected = files.filter(f => type === 'image' || type === 'carousel' ? image(f) : f.mimeType === 'video/mp4');
+  const selected = files.filter(f => type === 'story' ? image(f) || f.mimeType === 'video/mp4'
+    : type === 'image' || type === 'carousel' ? image(f) : f.mimeType === 'video/mp4');
   // A single linked file of the wrong kind: name the actual format instead of "found 0".
   if (files.length === 1 && !selected.length) {
-    const need = type === 'image' ? 'الصورة لازم تكون JPG أو PNG أو WebP' : type === 'carousel' ? 'الكاروسيل محتاج فولدر فيه صورتين على الأقل' : 'الريل/الفيديو لازم يكون MP4 (صدّره MP4 من برنامج المونتاج أو الموبايل)';
+    const need = type === 'story' ? 'الستوري تحتاج صورة أو ملف MP4 بمقاس 9:16' : type === 'image' ? 'الصورة لازم تكون JPG أو PNG أو WebP' : type === 'carousel' ? 'الكاروسيل محتاج فولدر فيه صورتين على الأقل' : 'الريل/الفيديو لازم يكون MP4 (صدّره MP4 من برنامج المونتاج أو الموبايل)';
     throw new Error(`الملف «${files[0].name}» نوعه ${fileType(files[0].mimeType)}؛ ${need}.`);
   }
-  if (type !== 'carousel' && selected.length !== 1) throw new Error(`المطلوب ملف ${type === 'image' ? 'صورة' : 'MP4'} واحد بالضبط؛ الموجود ${selected.length}. ضع رابط الملف مباشرة أو نظّم الفولدر.`);
+  if (type !== 'carousel' && selected.length !== 1) throw new Error(`المطلوب ملف ${type === 'story' ? 'صورة أو MP4' : type === 'image' ? 'صورة' : 'MP4'} واحد بالضبط؛ الموجود ${selected.length}. ضع رابط الملف مباشرة أو نظّم الفولدر.`);
   if (type === 'carousel') {
     if (selected.length < 2 || selected.length > 20) throw new Error('الكاروسيل يحتاج من صورتين إلى 20 صورة.');
     const order = selected.map(f => /^(\d+)[ ._-]/.exec(f.name)?.[1]);

@@ -1,5 +1,6 @@
 import { DateTime } from 'luxon';
 import { createHash } from 'node:crypto';
+import { CALENDAR_MEDIA_TYPES, supportsStory, type CalendarPostInput } from '../../src/domain/calendar-post.js';
 import type { Channel } from '../workspace.js';
 import type { GoogleValues } from './client.js';
 
@@ -20,7 +21,7 @@ export function rowFingerprint(row: Record<string, unknown>) {
   return createHash('sha256').update(JSON.stringify(Object.keys(row).filter(k => k && !['status', 'published urls', 'last error'].includes(k)).sort().map(k => [k, row[k]]))).digest('hex');
 }
 export interface PublishingRow {
-  postId: string; title: string; caption: string; design: string; mediaType: 'image' | 'reel' | 'video' | 'carousel';
+  postId: string; title: string; caption: string; design: string; mediaType: CalendarPostInput['mediaType'];
   channels: Channel[]; scheduledAt: string; timezone: string; ready: boolean; fingerprint: string; thumbnail?: string;
   youtubePrivacy?: string; youtubeCategory?: string; madeForKids?: boolean; tiktokPrivacy?: string; aiGenerated?: boolean; snapTarget?: 'story' | 'spotlight'; tiktokCommercial?: string; snapLocale?: string;
 }
@@ -54,11 +55,12 @@ export function parsePublishingRow(row: Record<string, unknown>, defaultZone = '
   const channels = [...new Set(textCell(row.platform).toLowerCase().split(/[,،/]|\s+-\s+/).map(s => s.trim()).filter(Boolean).map(p => aliases[p] || p))];
   if (!channels.length || channels.some(p => !CHANNELS.includes(p as Channel))) throw new Error('منصة غير معروفة؛ استخدم أسماء تابة Platforms وافصل بينها بفاصلة.');
   const mediaType = textCell(row['media type']).toLowerCase();
-  if (!['image', 'reel', 'video', 'carousel'].includes(mediaType)) throw new Error('Media Type: image أو reel أو video أو carousel.');
+  if (!(CALENDAR_MEDIA_TYPES as readonly string[]).includes(mediaType)) throw new Error('Media Type: image أو reel أو video أو carousel أو story.');
+  if (mediaType === 'story' && channels.some(channel => !supportsStory(channel))) throw new Error('Story متاحة على Facebook وInstagram وSnapchat.');
   const thumbnail = textCell(row.thumbnail);
   if (thumbnail && (!['reel', 'video'].includes(mediaType) || thumbnail.length > 2048)) throw new Error('Thumbnail اختياري للريل والفيديو فقط؛ اتركه فارغًا للصور والكاروسيل.');
   const title = textCell(row['post title']), caption = textCell(row.caption), design = textCell(row.design);
-  if (!title || title.length > 200 || !caption || caption.length > 63206 || !design || design.length > 2048) throw new Error('أكمل Post Title (حتى 200 حرف) وCaption وDesign.');
+  if (!title || title.length > 200 || (!caption && mediaType !== 'story') || caption.length > 63206 || !design || design.length > 2048) throw new Error('أكمل Post Title (حتى 200 حرف) وCaption وDesign.');
   const snapTarget = textCell(row['snapchat target']);
   if (snapTarget && !['story', 'spotlight'].includes(snapTarget)) throw new Error('Snapchat Target: story أو spotlight.');
   const tiktokCommercial = textCell(row['tiktok commercial']);

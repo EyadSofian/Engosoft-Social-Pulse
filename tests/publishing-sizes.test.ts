@@ -204,6 +204,12 @@ test('the two designs are made at the ticked size: Story alone gives 9:16 design
   assert.deepEqual(sizeTargets(['instagram'], ['instagram-feed', 'instagram-story'], 'story').map((t) => `${t.width}x${t.height}`), ['1080x1350']);
   // A pick that is no longer ticked, or nothing master-shaped ticked, falls back.
   assert.equal(mainFormat(['instagram'], ['instagram-feed'], 'story'), 'feed');
-  assert.equal(mainFormat(['instagram'], ['instagram-square']), 'feed');
+  assert.equal(mainFormat(['instagram'], ['instagram-square']), 'square');
+  const { DEFAULT_SIZES, masterFormat } = await import('../src/features/creative-studio/platforms');
+  assert.deepEqual(DEFAULT_SIZES.facebook, ['facebook-square']);
+  assert.equal(masterFormat(['facebook']), 'square');
+  assert.deepEqual(canvasOf('square').output, { width: 1080, height: 1080 });
+  assert.deepEqual(canvasOf('feed').output, { width: 1080, height: 1350 });
+  assert.deepEqual(canvasOf('story').output, { width: 1080, height: 1920 });
   assert.equal(mainFormat(['tiktok'], []), 'story');
 });

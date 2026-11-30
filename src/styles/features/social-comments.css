@@ -116,3 +116,22 @@
   .comment-workspace__back.ui-btn { display: inline-flex; }
   [dir='rtl'] .comment-workspace__back svg { transform: scaleX(-1); }
 }
+
+.reply-library {
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 1rem;
+}
+.reply-library > summary,
+.reply-library__group > summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.reply-library > summary svg { margin-inline-end: .35rem; vertical-align: middle; }
+.reply-library__body { margin-block-start: 1rem; }
+.reply-library__group {
+  border-block-start: 1px solid var(--border);
+  padding-block: .65rem;
+}
+.reply-library__item { margin-block-start: .75rem; padding-inline-start: .85rem; }
+.reply-library__item p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .2rem 0 0; }

@@ -9,7 +9,7 @@ import { takePostPlan } from '../content/postPlan';
 import { api, errorMessage } from '../../lib/api';
 import type { CreativeJob, PublicResult, PublicRun } from '../../../server/creative-intelligence/generation/jobs';
 import { updateActiveCreative } from './activeCreative';
-import { defaultSizes, MASTER_SIZE, masterFormat, PLATFORM_FORMATS, sizeTargets, slotOf, type CreativeMaster, type CreativePlatform, type SizeTarget } from './platforms';
+import { coveredByMain, defaultSizes, MASTER_SIZE, masterFormat, PLATFORM_FORMATS, sizeTargets, slotOf, type CreativeMaster, type CreativePlatform, type SizeTarget } from './platforms';
 import { useAuth } from '../auth/AuthProvider';
 import { PublishHere } from '../publishing/PublishHere';
 import { DesignPlanPanel } from './DesignPlanPanel';
@@ -130,7 +130,7 @@ export function FullCreativeJob({ jobId, requestId, platforms, sizes, format, pr
         const direction = brief.directions.find((d) => d.id === id)!;
         const result = results.find((r) => r.directionId === id);
         const made = targets.map((target) => ({ target, result: resultFor(results, id, target) }));
-        const missing = made.filter((m) => !m.result).map((m) => m.target);
+        const missing = made.filter((m) => !m.result?.imageUrl).map((m) => m.target);
         const stage = job?.directionStages[id] ?? (job?.status === 'running' ? 'generating' : 'done');
         return <motion.article key={id} className="creative-job__card glass" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: index * 0.08, type: 'spring', stiffness: 300, damping: 30 }}>
           <div className="creative-job__frame" data-format={main} style={{ aspectRatio: `${MASTER_SIZE[main].width} / ${MASTER_SIZE[main].height}` }}>
@@ -165,7 +165,7 @@ export function FullCreativeJob({ jobId, requestId, platforms, sizes, format, pr
             <p dir="auto" className="u-xs u-muted">{direction.concept}</p>
             {result && <Details result={result} />}
             {result && run && can('content.approve') && <DesignPlanPanel requestId={run.requestId} directionId={id} />}
-            {result?.imageUrl && run && <ResultActions run={run} result={result} main={main} extras={made.filter((m): m is { target: SizeTarget; result: PublicResult } => Boolean(m.result))} platforms={platforms} prompt={prompt} direction={direction} />}
+            {result?.imageUrl && run && <ResultActions run={run} result={result} main={main} extras={made.filter((m): m is { target: SizeTarget; result: PublicResult } => Boolean(m.result))} platforms={platforms} prompt={prompt} direction={direction} missingSizes={made.some(m => !m.result?.imageUrl)} />}
             {made.map(({ target, result: variant }) => {
               if (!variant) return null;
               const size = `${target.width}×${target.height}`;
@@ -180,7 +180,7 @@ export function FullCreativeJob({ jobId, requestId, platforms, sizes, format, pr
 }
 
 /** Save the design into the content pipeline, or keep its recipe as an AI template. */
-function ResultActions({ run, result, main, extras, platforms, prompt, direction }: { run: PublicRun; result: PublicResult; main: CreativeMaster; extras: { target: SizeTarget; result: PublicResult }[]; platforms: CreativePlatform[]; prompt: string; direction: Brief['directions'][number] }) {
+function ResultActions({ run, result, main, extras, platforms, prompt, direction, missingSizes }: { run: PublicRun; result: PublicResult; main: CreativeMaster; extras: { target: SizeTarget; result: PublicResult }[]; platforms: CreativePlatform[]; prompt: string; direction: Brief['directions'][number]; missingSizes: boolean }) {
   const { t } = useI18n();
   const { can } = useAuth();
   const { navigate } = useRouter();
@@ -200,11 +200,14 @@ function ResultActions({ run, result, main, extras, platforms, prompt, direction
         const captions = Object.fromEntries(platforms.map((p) => [p, written[p] || run.brief.caption]));
         // Every extra size is saved on the post under each publishing size it serves, and fills its slot.
         const made = extras.filter((e) => e.result.imageUrl);
-        const sizes = Object.fromEntries(made.flatMap(({ target, result: r }) => target.presets.map((p) => [p.id, r.imageUrl!])));
+        const sizes = Object.fromEntries([
+          ...coveredByMain(platforms, main).map(id => [id, result.imageUrl!]),
+          ...made.flatMap(({ target, result: r }) => target.presets.map((p) => [p.id, r.imageUrl!])),
+        ]);
         // A main design made as a story (or banner) also fills that slot, so publishing finds it there.
         const mainSlot = slotOf(MASTER_SIZE[main].width, MASTER_SIZE[main].height);
         const slots = Object.fromEntries([...(mainSlot ? [[mainSlot, result.imageUrl!]] : []), ...made.flatMap(({ target, result: r }) => { const slot = slotOf(target.width, target.height); return slot ? [[slot, r.imageUrl!]] : []; })]);
-        const item = await api<{ id: string }>('/api/content', { body: { ...takePostPlan(), title: run.brief.canonicalCopy.headline, channels: platforms, captions, creative: { requestId: run.requestId, directionId: result.directionId, imageUrl: result.imageUrl, ...slots, ...(made.length ? { sizes } : {}), model: result.model, directionName: direction.name } } });
+        const item = await api<{ id: string }>('/api/content', { body: { ...takePostPlan(), title: run.brief.canonicalCopy.headline, channels: platforms, captions, creative: { requestId: run.requestId, directionId: result.directionId, imageUrl: result.imageUrl, ...slots, sizes, model: result.model, directionName: direction.name } } });
         created.current = item.id;
       }
       // The publisher goes straight to publishing (that is the approval); everyone else sends it to them.
@@ -225,11 +228,12 @@ function ResultActions({ run, result, main, extras, platforms, prompt, direction
     setBusy('');
   };
   return <div className="creative-job__actions">
-    <Button variant="primary" disabled={Boolean(busy)} onClick={() => void save(true)}>{busy === 'send' ? <Loader2 className="creative-job__spin" size={15} /> : <Send size={15} />} {can('content.publish') ? t('Save and publish', 'احفظ وانشر') : t('Send to the publisher', 'ابعته للمسؤول عن النشر')}</Button>
+    <Button variant="primary" disabled={Boolean(busy) || missingSizes} onClick={() => void save(true)}>{busy === 'send' ? <Loader2 className="creative-job__spin" size={15} /> : <Send size={15} />} {can('content.publish') ? t('Save and publish', 'احفظ وانشر') : t('Send to the publisher', 'ابعته للمسؤول عن النشر')}</Button>
     <Button variant="secondary" disabled={Boolean(busy)} onClick={() => void save(false)}><FileText size={15} /> {t('Save as draft', 'احفظه مسودة')}</Button>
     <Button variant="secondary" disabled={Boolean(busy)} onClick={() => void saveTemplate()}><BookmarkPlus size={15} /> {t('Save as AI template', 'احفظه قالب ذكاء اصطناعي')}</Button>
     <a className="ui-btn ui-btn--secondary ui-btn--md" href={result.imageUrl} download={`engosoft-${result.directionId}.png`}><Download size={15} /> PNG</a>
     <PublishHere contentId={publishing} onClose={() => setPublishing(null)} />
+    {missingSizes && <small className="u-xs u-muted">{t('Finish the selected sizes above before publishing.', 'كمّل المقاسات المختارة فوق قبل النشر.')}</small>}
     {saved && <small className="settings-notice">{saved}</small>}
     {error && <small role="alert" className="creative-home__error">{error}</small>}
   </div>;

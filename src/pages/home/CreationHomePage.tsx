@@ -344,7 +344,7 @@ const RATIO: Record<string, string> = { '1080x1350': '4:5', '1080x1080': '1:1', 
 const ratioOf = (width: number, height: number) => RATIO[`${width}x${height}`] ?? (Math.abs(width / height - 16 / 9) < 0.01 ? '16:9' : `${(width / height).toFixed(1)}:1`);
 /** Sizes most posts need; covers, banners and long-lived placements sit under "More sizes". */
 const COMMON = new Set(['website-banner', 'facebook-link', 'linkedin-landscape', 'x-landscape', 'youtube-thumbnail-hd']);
-const MAIN_LABEL: Record<CreativeMaster, [string, string]> = { feed: ['Portrait 4:5', 'طولي 4:5'], story: ['Story 9:16', 'ستوري 9:16'], landscape: ['Banner 1.91:1', 'بانر 1.91:1'], video: ['Thumbnail 16:9', 'مصغرة 16:9'] };
+const MAIN_LABEL: Record<CreativeMaster, [string, string]> = { feed: ['Portrait 4:5', 'طولي 4:5'], square: ['Square 1:1', 'مربع 1:1'], story: ['Story 9:16', 'ستوري 9:16'], landscape: ['Banner 1.91:1', 'بانر 1.91:1'], video: ['Thumbnail 16:9', 'مصغرة 16:9'] };
 
 interface SizeGroup { key: string; width: number; height: number; presets: PublishingPreset[]; common: boolean }
 /** The chosen platforms' sizes, one entry per distinct pixel size (a 1080×1080 for three platforms is one design). */

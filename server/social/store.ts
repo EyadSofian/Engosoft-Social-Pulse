@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS social_publish_jobs (
  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, attempt INTEGER NOT NULL DEFAULT 1, UNIQUE(content_id, account_id, attempt)
 );
 `);
+defineColumn('social_publish_jobs', 'kind', 'TEXT');
 export const accountId = (provider: SocialProvider, externalId: string) => `${provider}:${externalId}`;
 const toAccount = (r: Record<string, unknown>): SocialAccount => ({
  id: String(r.id), provider: r.provider as SocialProvider, externalId: String(r.external_id), name: String(r.name), ownerId: String(r.owner_id),
@@ -57,7 +58,7 @@ CREATE INDEX IF NOT EXISTS social_publish_queue_content ON social_publish_queue(
 export type QueueState = 'queued' | 'sending' | 'sent' | 'failed' | 'cancelled';
 defineColumn('social_publish_queue', 'options_json', "TEXT NOT NULL DEFAULT '{}'");
 defineColumn('social_publish_queue', 'source_id', 'TEXT');
-export interface QueuedPublication { id: string; contentId: string; accountId: string; kind: 'text' | 'image' | 'video' | 'carousel'; media: { url: string }[]; publishAt: string; state: QueueState; createdBy: string; jobId: string | null; error: string | null; createdAt: string; updatedAt: string; options?: Partial<import('./types.js').PublishInput>; sourceId?: string | null }
+export interface QueuedPublication { id: string; contentId: string; accountId: string; kind: import('./types.js').PublishInput['kind']; media: { url: string }[]; publishAt: string; state: QueueState; createdBy: string; jobId: string | null; error: string | null; createdAt: string; updatedAt: string; options?: Partial<import('./types.js').PublishInput>; sourceId?: string | null }
 export const toQueued = (r: Record<string, unknown>): QueuedPublication => ({
  id: String(r.id), contentId: String(r.content_id), accountId: String(r.account_id), kind: r.kind as QueuedPublication['kind'], media: JSON.parse(String(r.media_json || '[]')),
  publishAt: String(r.publish_at), state: r.state as QueueState, createdBy: String(r.created_by), jobId: (r.job_id as string | null) ?? null, error: (r.error as string | null) ?? null,

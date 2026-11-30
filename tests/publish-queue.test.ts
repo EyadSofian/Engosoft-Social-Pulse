@@ -179,3 +179,87 @@ test('two pages of the same platform both go out: the first going live does not 
   assert.equal(writes.length, 2);
   assert.deepEqual((await store.contentQueue(id)).map((row) => row.state).sort(), ['sent', 'sent']);
 });
+
+test('a scheduled Facebook Story preserves the vertical media and uses photo_stories instead of a feed post', async () => {
+  const { attachImage } = await import('../server/social/media');
+  const item = await ws.createContent(admin, { title: 'Story', channels: ['facebook'], captions: {}, creative: null });
+  const image = await attachImage(item.id, await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#0046ff' } }).jpeg().toBuffer());
+  const at = inMinutes(40);
+  await queue.schedulePreparedPublications(admin, item.id, [{ contentId: item.id, accountId: page.id, kind: 'story', mode: 'direct', consent: true, media: [image] }], at);
+  const [planned] = await store.contentQueue(item.id);
+  assert.equal(planned.kind, 'story');
+  assert.deepEqual(planned.media, [{ url: image.url }]);
+  const writes: { endpoint: string; payload: any }[] = [];
+  globalThis.fetch = async (url, init) => {
+    const endpoint = new URL(String(url)).pathname.split('/').at(-1)!;
+    writes.push({ endpoint, payload: JSON.parse(String(init?.body)) });
+    if (endpoint === 'photos') return Response.json({ id: 'story-photo' });
+    if (endpoint === 'photo_stories') return Response.json({ success: true, post_id: 'story-post' });
+    throw new Error(`Unexpected Facebook endpoint: ${endpoint}`);
+  };
+  assert.equal(await queue.runDuePublications(new Date(Date.parse(at) + 1000)), 1);
+  assert.deepEqual(writes.map(write => write.endpoint), ['photos', 'photo_stories']);
+  assert.equal(writes[0].payload.published, false);
+  assert.deepEqual(writes[1].payload, { photo_id: 'story-photo' });
+  assert.equal((await ws.getContent(item.id))?.status, 'published');
+});
+
+test('Facebook attaches carousel images in the chosen order', async () => {
+  const { attachImage } = await import('../server/social/media');
+  const { publish } = await import('../server/social/publishing');
+  const item = await ws.createContent(admin, { title: 'Carousel', channels: ['facebook'], captions: { facebook: 'Slides' }, creative: null });
+  const photos = [];
+  for (const background of ['#aaf435', '#358af4']) photos.push(await attachImage(item.id, await sharp({ create: { width: 64, height: 64, channels: 3, background } }).jpeg().toBuffer()));
+  const chosen = photos.reverse();
+  const ids: string[] = [];
+  globalThis.fetch = async (url, init) => {
+    const endpoint = new URL(String(url)).pathname.split('/').at(-1);
+    if (init?.method !== 'POST') return Response.json({ id: 'carousel-id', is_published: true });
+    const payload = JSON.parse(String(init.body));
+    if (endpoint === 'photos') {
+      const photo = new URL(payload.url).pathname.split('/').at(-1)!;
+      ids.push(photo);
+      assert.equal(payload.published, false);
+      return Response.json({ id: photo });
+    }
+    assert.equal(endpoint, 'feed');
+    assert.deepEqual(payload.attached_media, chosen.map(photo => ({ media_fbid: photo.id })));
+    return Response.json({ id: 'carousel-id' });
+  };
+  const job = await publish(admin, { contentId: item.id, accountId: page.id, kind: 'carousel', mode: 'direct', consent: true, media: chosen });
+  assert.equal(job.state, 'published');
+  assert.deepEqual(ids, chosen.map(photo => photo.id));
+  await assert.rejects(() => publish(admin, { contentId: item.id, accountId: page.id, kind: 'story', mode: 'direct', consent: true, media: [chosen[0]] }), /different format/);
+});
+
+test('Instagram confirms Stories through the active Stories collection', async () => {
+  const { attachImage } = await import('../server/social/media');
+  const { checkJob, publish } = await import('../server/social/publishing');
+  const ig = await accounts.registerAccount('instagram', 'ig-story', 'Instagram', admin.id, 'ig-story-test', ['instagram_content_publish']);
+  await store.saveSecret('ig-story-test', { accessToken: 'instagram-token', expiresAt: Date.now() + 3600_000, scopes: ['instagram_content_publish'] });
+  const item = await ws.createContent(admin, { title: 'Instagram Story', channels: ['instagram'], captions: { instagram: 'Feed caption' }, creative: null });
+  const image = await attachImage(item.id, await sharp({ create: { width: 1080, height: 1920, channels: 3, background: '#fa6377' } }).jpeg().toBuffer());
+  const paths: string[] = [];
+  globalThis.fetch = async (url, init) => {
+    const endpoint = new URL(String(url)).pathname.split('/').at(-1)!;
+    paths.push(endpoint);
+    if (endpoint === 'content_publishing_limit') return Response.json({ data: [] });
+    if (endpoint === 'media' && init?.method === 'POST') {
+      const payload = JSON.parse(String(init.body));
+      assert.equal(payload.media_type, 'STORIES');
+      assert.equal(payload.caption, undefined);
+      return Response.json({ id: 'story-container' });
+    }
+    if (endpoint === 'story-container') return Response.json({ status_code: 'FINISHED' });
+    if (endpoint === 'media_publish') return Response.json({ id: 'instagram-story-post' });
+    if (endpoint === 'stories') return Response.json({ data: [{ id: 'instagram-story-post' }] });
+    throw new Error(`Unexpected Instagram endpoint: ${endpoint}`);
+  };
+  const job = await publish(admin, { contentId: item.id, accountId: ig.id, kind: 'story', mode: 'direct', consent: true, media: [image] });
+  assert.equal(job.phase, 'instagram_story_container');
+  await db.run('UPDATE social_publish_jobs SET updated_at=? WHERE id=?', [new Date(Date.now() - 61_000).toISOString(), job.id]);
+  const confirmed = await checkJob(job.id);
+  assert.equal(confirmed.state, 'published');
+  assert.equal(confirmed.externalId, 'instagram-story-post');
+  assert.deepEqual(paths, ['content_publishing_limit', 'media', 'story-container', 'media_publish', 'stories']);
+});

@@ -16,13 +16,13 @@ const VERTICAL: Channel[] = ['tiktok', 'snapchat'];
  * The post as each of its platforms will show it: the picture in that platform's frame and that platform's
  * approved caption, with its length checked. Close to the real feed, not a pixel copy of it.
  */
-export function PostPreview({ item, accountNames, video }: { item: PipelineItem; accountNames: Partial<Record<Channel, string>>; video?: string }) {
+export function PostPreview({ item, accountNames, video, fallbackImage }: { item: PipelineItem; accountNames: Partial<Record<Channel, string>>; video?: string; fallbackImage?: string }) {
   const { t, num } = useI18n();
   const [channel, setChannel] = useState<Channel>(item.channels[0] ?? 'facebook');
   const caption = item.captions[channel]?.trim() ?? '';
   const limit = CAPTION_LIMIT[channel];
   // The image this platform will get; a story-shaped frame only when it is a 9:16 design (or a video).
-  const image = imageForChannel(channel, item.creative);
+  const image = imageForChannel(channel, item.creative) ?? fallbackImage;
   const vertical = VERTICAL.includes(channel) && Boolean(video || (image && image !== item.creative?.imageUrl));
   const media = video
     ? <video className="post-preview__media" src={video} poster={image} muted playsInline controls preload="metadata" data-vertical={vertical || undefined} />

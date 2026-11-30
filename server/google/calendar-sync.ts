@@ -49,9 +49,9 @@ async function prepareMedia(client: CalendarGoogleClient, row: PublishingRow, co
     const selected = ids.map(id => attachments.find(m => m.id === id && !m.role));
     if (!selected.length || selected.some(m => !m) || new Set(ids).size !== ids.length) throw new Error('اختار الملفات المرفوعة على المنشور.');
     const media = selected as NonNullable<typeof selected[number]>[];
-    if (row.mediaType === 'carousel' ? media.length < 2 || media.some(m => m.type !== 'image') : media.length !== 1 || media[0].type !== (row.mediaType === 'image' ? 'image' : 'video')) throw new Error('الملفات لا تطابق نوع المنشور؛ الكاروسيل يحتاج صورتين على الأقل.');
+    if (row.mediaType === 'carousel' ? media.length < 2 || media.some(m => m.type !== 'image') : media.length !== 1 || (row.mediaType !== 'story' && media[0].type !== (row.mediaType === 'image' ? 'image' : 'video'))) throw new Error('الملفات لا تطابق نوع المنشور؛ الكاروسيل يحتاج صورتين على الأقل.');
     await db.run("UPDATE social_media SET storage_state='quarantined',quarantined_at=? WHERE content_id=? AND storage_state='active' AND id NOT IN (" + ids.map(() => '?').join(',') + ')', [new Date().toISOString(),contentId,...ids]);
-    if (row.channels.includes('instagram')) for (const m of media.filter(m => m.type === 'image')) {
+    if (row.mediaType !== 'story' && row.channels.includes('instagram')) for (const m of media.filter(m => m.type === 'image')) {
       const [asset] = await resolveMedia((await getContent(contentId))!, [m.url]);
       const bytes = await readFile(asset.file), variant = await normalizeDriveImage(bytes, 'instagram');
       if (!bytes.equals(variant)) await attachImage(contentId, variant, undefined, { provider:'instagram', sourceAssetId:m.id });
@@ -72,7 +72,7 @@ async function prepareMedia(client: CalendarGoogleClient, row: PublishingRow, co
     const bytes = await client.download(item);
     const image = item.mimeType.startsWith('image/');
     prepared.push({ type: image ? 'image' : 'video', bytes: image ? await normalizeDriveImage(bytes) : bytes,
-      ...(image && row.channels.includes('instagram') ? { instagram: await normalizeDriveImage(bytes, 'instagram') } : {}) });
+      ...(image && row.mediaType !== 'story' && row.channels.includes('instagram') ? { instagram: await normalizeDriveImage(bytes, 'instagram') } : {}) });
   }
   // Retired assets stay recoverable but cannot be selected for a future publication.
   await db.run("UPDATE social_media SET storage_state='quarantined',quarantined_at=? WHERE content_id=? AND storage_state='active'", [new Date().toISOString(), contentId]);
@@ -186,11 +186,11 @@ async function applyRow(source: GoogleSource, mapping: GoogleRow, row: Publishin
       const own = plan?.orders[channel];
       const chosen = own?.length ? own.map(index => media[index]).filter((m): m is typeof media[number] => Boolean(m)) : media;
       if (row.mediaType === 'carousel' && chosen.length < 2) throw new Error('الكاروسيل محتاج صورتين على الأقل لهذه المنصة.');
-      const platformMedia = channel === 'instagram' ? chosen.map(m => attachments.find(v => v.variantFor === 'instagram' && v.sourceAssetId === m.id) || m) : chosen;
-      const input: PublishInput = { contentId: item.id, accountId: account.id, kind: row.mediaType === 'reel' ? 'video' : row.mediaType, media: platformMedia, mode: 'direct', consent: true,
+      const platformMedia = channel === 'instagram' && row.mediaType !== 'story' ? chosen.map(m => attachments.find(v => v.variantFor === 'instagram' && v.sourceAssetId === m.id) || m) : chosen;
+      const input: PublishInput = { contentId: item.id, accountId: account.id, kind: row.mediaType === 'reel' ? 'video' : row.mediaType === 'carousel' && channel === 'linkedin' ? 'document' : row.mediaType, media: platformMedia, mode: 'direct', consent: true,
         ...(channel === 'youtube' ? { privacy: row.youtubePrivacy, categoryId: row.youtubeCategory, madeForKids: row.madeForKids } : {}),
         ...(channel === 'tiktok' ? { privacy: row.tiktokPrivacy, isAiGenerated: row.aiGenerated, brandOrganic: ['own', 'both'].includes(row.tiktokCommercial || ''), brandContent: ['paid', 'both'].includes(row.tiktokCommercial || ''), disableComment: true, disableDuet: true, disableStitch: true } : {}),
-        ...(channel === 'snapchat' ? { snapTarget: row.snapTarget, locale: row.snapLocale } : {}),
+        ...(channel === 'snapchat' ? { snapTarget: row.mediaType === 'story' ? 'story' : row.snapTarget, locale: row.snapLocale } : {}),
       };
       await validatePreparedPublication(user, input); inputs.push(input);
     } catch (error) {

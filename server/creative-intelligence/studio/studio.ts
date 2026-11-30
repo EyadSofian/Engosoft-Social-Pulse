@@ -32,7 +32,7 @@ import { clip, grow, keyGreen, liftDecor, liftText, eraseFlatText, originalCutou
 export type { StudioDoc } from '../../../src/domain/studio.js';
 export { STUDIO_VERSION };
 const STUDIO_DIR = mediaDir('studio');
-const EDIT_SIZE = { feed: { w: 1088, h: 1360 }, story: { w: 1088, h: 1936 }, landscape: { w: 1520, h: 800 }, video: { w: 1536, h: 864 } } as const;
+const EDIT_SIZE = { feed: { w: 1088, h: 1360 }, square: { w: 1024, h: 1024 }, story: { w: 1088, h: 1936 }, landscape: { w: 1520, h: 800 }, video: { w: 1536, h: 864 } } as const;
 type Format = keyof typeof EDIT_SIZE;
 
 export const studioPath = (file: string) => {
@@ -50,7 +50,7 @@ const newId = (prefix: string) => `${prefix}${randomUUID().slice(0, 8)}`;
 
 /** The generated image without the logo, at platform size: the starting point for any edit. */
 export async function originalWithoutLogo(requestId: string, directionId: string, size: { width: number; height: number }): Promise<Buffer> {
-  if (!/^[0-9a-f-]{36}$/.test(requestId) || !/^d\d(-story|-feed|-landscape|-video)?$/.test(directionId)) throw new Error('Invalid creative reference');
+  if (!/^[0-9a-f-]{36}$/.test(requestId) || !/^d\d(-story|-feed|-square|-landscape|-video)?$/.test(directionId)) throw new Error('Invalid creative reference');
   const dir = mediaDir('creatives', requestId);
   const raw = [`${directionId}-repaired-raw.png`, `${directionId}-raw.png`].map((f) => resolve(dir, f)).find((f) => existsSync(f));
   if (!raw) throw new Error('The original image for this design is not available on this server');
@@ -343,7 +343,7 @@ export async function decompose(input: { original: Buffer; format: Format; appro
 /* ── Object extraction and AI edits ────────────────────────────────── */
 
 /** The edit size whose aspect ratio is closest to a region's (the platform sizes plus a square). */
-const EDIT_SIZES: { w: number; h: number }[] = [...Object.values(EDIT_SIZE), { w: 1024, h: 1024 }];
+const EDIT_SIZES: { w: number; h: number }[] = Object.values(EDIT_SIZE);
 const nearestEditSize = (box: Box) => EDIT_SIZES.reduce((best, s) => (Math.abs(Math.log(s.w / s.h / (box.width / box.height))) < Math.abs(Math.log(best.w / best.h / (box.width / box.height))) ? s : best));
 
 /** Lifts an object out of the background into a transparent image layer and fills in the background behind it. */

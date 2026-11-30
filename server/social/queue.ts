@@ -47,7 +47,7 @@ async function plan(item: StoredContent, account: SocialAccount): Promise<Omit<P
     : ['facebook','linkedin'].includes(account.provider) && item.captions[account.provider]?.trim() ? { kind: 'text' as const, media: [] }
     : null;
   if (!choice) return no('no_media');
-  if (capabilities(account.provider, account)[`publish_${choice.kind}`] !== 'available') return no('authorization');
+  if (capabilities(account.provider, account)[requiredCapability(choice.kind, 'direct')] !== 'available') return no('authorization');
   return { ready: true, reason: null, ...choice };
 }
 
@@ -186,7 +186,7 @@ export async function validatePreparedPublication(user: AuthUser, input: Publish
 }
 
 /** Queue preflighted media/options; all publication writes still go through the existing evidence/duplicate guard. */
-export async function schedulePreparedPublications(user: AuthUser, contentId: string, inputs: PublishInput[], at: string, sourceId: string) {
+export async function schedulePreparedPublications(user: AuthUser, contentId: string, inputs: PublishInput[], at: string, sourceId: string | null = null) {
   for (const input of inputs) {
     if (input.contentId !== contentId || input.mode !== 'direct' || input.consent !== true) throw new Error('اختيار نشر غير صالح.');
     await validatePreparedPublication(user, input);
@@ -201,7 +201,10 @@ export async function schedulePreparedPublications(user: AuthUser, contentId: st
     await tx.run("UPDATE social_publish_queue SET state='cancelled',updated_at=? WHERE content_id=? AND state='queued'", [now, contentId]);
     for (const input of inputs) {
       // No automatic retries of failures or uncertain remote outcomes on the next sheet poll.
-      if (await tx.get("SELECT id FROM social_publish_jobs WHERE content_id=? AND account_id=? LIMIT 1", [contentId, input.accountId])) continue;
+      if (await tx.get("SELECT id FROM social_publish_jobs WHERE content_id=? AND account_id=? LIMIT 1", [contentId, input.accountId])) {
+        if (sourceId) continue;
+        throw new WorkspaceError(409, 'الحساب ده له محاولة نشر سابقة للمنشور. راجع سجل النشر.');
+      }
       const { media, contentId: _c, accountId, kind, ...options } = input;
       await tx.run('INSERT INTO social_publish_queue(id,content_id,account_id,kind,media_json,publish_at,state,created_by,created_at,updated_at,options_json,source_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)', [randomUUID(), contentId, accountId, kind, JSON.stringify(media.map(m => ({ url: m.url }))), at, 'queued', user.id, now, now, JSON.stringify(options), sourceId]);
     }

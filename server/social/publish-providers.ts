@@ -28,6 +28,11 @@ async function transfer(url:string,token:string,data:Buffer|{file:string;start:n
  if(!r.ok)throw new ProviderError(r.status,'transfer_failed',r.status>=500);
  return r;
 }
+function facebookStoryResult(response: Record<string, any>): PublishResult {
+ if(response.success!==true||!(typeof response.post_id==='string'&&response.post_id||Number.isSafeInteger(response.post_id)))return {state:'unknown',phase:'facebook_story',error:'Facebook did not confirm the Story ID.'};
+ const externalId=remoteId(String(response.post_id));
+ return {state:'published',remoteId:externalId,externalId,phase:'facebook_story'};
+}
 export async function submit(account:SocialAccount,input:PublishInput,caption:string,title:string,media:PreparedMedia[],job:PublishJob,persist:Persist,cover?:PreparedMedia):Promise<PublishResult> {
  const token=await accessToken(account),id=encodeURIComponent(account.externalId);
  if (cover && input.kind === 'video' && ['facebook', 'youtube'].includes(account.provider)) await saveSecret(`video-cover:${job.id}`, { file: cover.file, mimeType: cover.mimeType, applied: false });
@@ -40,6 +45,31 @@ export async function submit(account:SocialAccount,input:PublishInput,caption:st
    if(!page?.access_token||!page.tasks?.some((t:string)=>['CREATE_CONTENT','MANAGE'].includes(t)))throw new ProviderError(403,'page_create_content_required');
    pageToken=page.access_token;
   }
+  if(input.kind==='carousel'||input.kind==='story') {
+   const m=media[0];
+   if(input.kind==='story')await persist({state:'processing',phase:'facebook_story'});
+   if(input.kind==='story'&&m.type==='video') {
+    const started=await graphPost(`${id}/video_stories`,pageToken,{upload_phase:'start'});
+    const videoId=remoteId(started.video_id);
+    const upload=new URL(started.upload_url);
+    if(upload.origin!=='https://rupload.facebook.com'||upload.username||upload.password)throw new PublicationValidationError('Unexpected Facebook Story upload destination.');
+    const uploaded=await request(upload.href,{method:'POST',headers:{Authorization:`OAuth ${pageToken}`,file_url:publicMediaUrl(m.id)},redirect:'error'});
+    if(uploaded.success!==true)throw new PublicationValidationError('Facebook did not accept the Story video.');
+    const story=await graphPost(`${id}/video_stories`,pageToken,{upload_phase:'finish',video_id:videoId});
+    return facebookStoryResult(story);
+   }
+   const attached: {media_fbid:string}[]=[];
+   for(const slide of media) {
+    const photo=await graphPost(`${id}/photos`,pageToken,{url:publicMediaUrl(slide.id),published:false});
+    attached.push({media_fbid:remoteId(photo.id)});
+   }
+   if(input.kind==='story') return facebookStoryResult(await graphPost(`${id}/photo_stories`,pageToken,{photo_id:attached[0].media_fbid}));
+   const post=await graphPost(`${id}/feed`,pageToken,{message:caption,attached_media:attached});
+   const externalId=remoteId(post.id);
+   const evidence={state:'processing',remoteId:externalId,externalId,phase:'facebook_post'} as const;
+   await persist(evidence);
+   return poll(account,{...job,...evidence});
+  }
   const r=input.kind==='text'?await graphPost(`${id}/feed`,pageToken,{message:caption}):input.kind==='image'?await graphPost(`${id}/photos`,pageToken,{url:publicMediaUrl(media[0].id),caption}):await postJSON(`https://graph-video.facebook.com/${process.env.META_API_VERSION||'v24.0'}/${id}/videos`,pageToken,{file_url:publicMediaUrl(media[0].id),description:caption,title});
   const externalId=remoteId(r.post_id||r.id);await persist({state:'processing',remoteId:externalId,externalId,phase:input.kind==='video'?'facebook_video':'facebook_post'});
   return poll(account,{...job,state:'processing',remoteId:externalId,externalId,phase:input.kind==='video'?'facebook_video':'facebook_post'});
@@ -47,6 +77,13 @@ export async function submit(account:SocialAccount,input:PublishInput,caption:st
  if(account.provider==='instagram') {
   const quota=await graphRead(`${id}/content_publishing_limit`,token,{fields:'quota_usage,config'});
   if(quota.data?.some((x:any)=>x.config?.quota_total&&x.quota_usage>=x.config.quota_total))throw new ProviderError(429,'publishing_limit');
+  if(input.kind==='story') {
+   const m=media[0];
+   const r=await graphPost(`${id}/media`,token,{media_type:'STORIES',[m.type==='video'?'video_url':'image_url']:publicMediaUrl(m.id)});
+   const result={state:'processing',remoteId:remoteId(r.id),phase:'instagram_story_container'} as const;
+   await persist(result);
+   return result;
+  }
   const children:string[]=[];
   if(input.kind==='carousel') for(const m of media) {
    const c=await graphPost(`${id}/media`,token,{...(m.type==='video'?{video_url:publicMediaUrl(m.id),media_type:'VIDEO'}:{image_url:publicMediaUrl(m.id)}),is_carousel_item:true});children.push(remoteId(c.id));
@@ -79,7 +116,7 @@ export async function submit(account:SocialAccount,input:PublishInput,caption:st
   return {state:input.mode==='draft'?'awaiting_user':'processing',remoteId:remoteId(r.data?.publish_id),phase:'tiktok_status'};
  }
  if(account.provider==='snapchat') {
-  const m=media[0],target=input.snapTarget||'story';
+  const m=media[0],target=input.kind==='story'?'story':input.snapTarget||'story';
   if(target==='spotlight'&&(m.type!=='video'||(m.duration||0)<6||caption.length>160||!input.locale))throw new PublicationValidationError('Spotlight needs a 6–60 second video, locale, and at most 160 description characters.');
   const key=randomBytes(32),iv=randomBytes(16),cipher=createCipheriv('aes-256-cbc',key,iv),bytes=await readFile(m.file);
   const encrypted=Buffer.concat([cipher.update(bytes),cipher.final()]);
@@ -119,6 +156,17 @@ export async function poll(account:SocialAccount,job:PublishJob):Promise<Publish
   return {state:d?.status==='SEND_TO_USER_INBOX'?'awaiting_user':'processing',error:d?.status==='PUBLISH_COMPLETE'&&!external?'TikTok completed processing; a post ID is not available yet.':undefined};
  }
  if(account.provider==='instagram'&&id) {
+  if(job.phase?.startsWith('instagram_story_')) {
+   if(job.externalId) {
+    const stories=await graphRead(`${encodeURIComponent(account.externalId)}/stories`,token,{fields:'id',limit:'100'});
+    const story=stories.data?.find((m:any)=>m.id===job.externalId);
+    return story?{state:'published',externalId:story.id}:{state:'processing'};
+   }
+   const c=await graphRead(id,token,{fields:'status_code'});
+   if(job.phase==='instagram_story_publishing'||c.status_code==='PUBLISHED')return {state:'unknown',error:'Verify the Story on Instagram before sending it again.'};
+   if(['ERROR','EXPIRED'].includes(c.status_code))return {state:'failed',error:'Instagram Story processing failed or expired.'};
+   return {state:'processing',phase:c.status_code==='FINISHED'?'instagram_story_ready':'instagram_story_container'};
+  }
   if(job.externalId) {const m=await graphRead(job.externalId,token,{fields:'id,permalink,timestamp'});if(m.id===job.externalId&&m.permalink)return {state:'published',externalId:m.id,url:m.permalink};return {state:'processing'};}
   const c=await graphRead(id,token,{fields:'status_code'});
   if(['ERROR','EXPIRED'].includes(c.status_code))return {state:'failed',error:'Instagram media processing failed or expired.'};
@@ -169,9 +217,17 @@ export async function publishInstagramContainer(account:SocialAccount,job:Publis
 export async function verifyEvidence(account:SocialAccount,externalId:string,job:PublishJob):Promise<PublishResult> {
  const token=await accessToken(account),id=encodeURIComponent(externalId);
  if(account.provider==='instagram') {
-  const r=await graphRead(`${account.externalId}/media`,token,{fields:'id,permalink',limit:'100'}),m=r.data?.find((x:any)=>x.id===externalId);
+  const story=job.kind==='story'||job.phase?.startsWith('instagram_story_');
+  const r=await graphRead(`${encodeURIComponent(account.externalId)}/${story?'stories':'media'}`,token,{fields:story?'id':'id,permalink',limit:'100'}),m=r.data?.find((x:any)=>x.id===externalId);
+  if(story&&m)return {state:'published',externalId};
   if(m?.permalink)return {state:'published',externalId,url:m.permalink};
  } else if(account.provider==='facebook') {
+  if(job.kind==='story'||job.phase==='facebook_story') {
+   const stories=await graphRead(`${encodeURIComponent(account.externalId)}/stories`,token,{limit:'100'});
+   const story=stories.data?.find((s:any)=>String(s.post_id)===externalId&&['PUBLISHED','ARCHIVED'].includes(s.status));
+   if(story)return {state:'published',externalId,url:story.url};
+   throw new PublicationValidationError('This exact Story could not be verified on the selected Facebook Page.');
+  }
   const p=await graphRead(id,token,{fields:'id,from,is_published,permalink_url'});
   if(p.id===externalId&&p.from?.id===account.externalId&&p.is_published===true)return {state:'published',externalId,url:p.permalink_url||''};
  } else if(account.provider==='youtube') {

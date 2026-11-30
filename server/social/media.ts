@@ -1,3 +1,4 @@
+import { CAROUSEL_LIMITS, supportsStory } from '../../src/domain/calendar-post.js';
 import { creativeImageUrls } from '../../src/domain/output-presets.js';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { access, mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
@@ -107,18 +108,27 @@ export function publicMediaUrl(id: string, ttlMs = 24 * 3600_000) {
 }
 export function validMediaSignature(id:string,exp:string,sig:string) {return /^\d+$/.test(exp)&&Number(exp)>Date.now()&&Number(exp)<=Date.now()+24*3600_000&&signature(id,exp)===sig;}
 export function validateMedia(provider:SocialProvider,input:PublishInput,media:Media[],caption:string) {
- if(provider==='linkedin'){if(input.mode!=='direct'||caption.length>3000)throw new Error('LinkedIn requires direct publishing and a caption up to 3,000 characters.');if(input.kind==='carousel'&&media.some(m=>m.type!=='image'))throw new Error('LinkedIn carousels contain images only.');if(new Set(media.map(m=>m.url)).size!==media.length)throw new Error('Select each LinkedIn media item only once.');}
+ if(input.kind==='document'&&provider!=='linkedin')throw new Error('PDF carousel publishing is available on LinkedIn.');
+ if(input.kind==='story'&&(!supportsStory(provider)||input.mode!=='direct'))throw new Error('Story publishing is unavailable for this platform or mode.');
+ const ordered=input.kind==='carousel'||input.kind==='document';
+ if(ordered&&provider!=='instagram'&&media.some(m=>m.type!=='image'))throw new Error('Carousels contain images only.');
+ if(ordered&&provider!=='linkedin'&&new Set(media.map(m=>m.url)).size!==media.length)throw new Error('Select each carousel image only once.');
+ if(provider==='linkedin'){if(input.mode!=='direct'||caption.length>3000)throw new Error('LinkedIn requires direct publishing and a caption up to 3,000 characters.');if(new Set(media.map(m=>m.url)).size!==media.length)throw new Error('Select each LinkedIn media item only once.');}
  if(input.kind==='text') {if(!['facebook','linkedin'].includes(provider)||media.length||!caption.trim())throw new Error('Text publishing requires a Facebook or LinkedIn caption and no media.');return;}
- if(!media.length||input.kind!=='carousel'&&media.length!==1)throw new Error('Select one media item, or use a carousel.');
+ if(!media.length||!ordered&&media.length!==1)throw new Error('Select one media item, or use a carousel.');
  if(input.kind==='image'&&media.some(m=>m.type!=='image')||input.kind==='video'&&media.some(m=>m.type!=='video'))throw new Error('Media does not match the selected content type.');
- if(provider==='instagram'&&caption.length>2200)throw new Error('Instagram captions are limited to 2,200 characters.');
- if(input.kind==='carousel'&&(media.length<2||media.length>(provider==='tiktok'?35:20)))throw new Error('Invalid carousel length.');
- if(provider==='tiktok'&&input.kind==='carousel'&&media.some(m=>m.type!=='image'))throw new Error('TikTok photo carousels cannot contain videos.');
+ if(provider==='instagram'&&input.kind!=='story'&&caption.length>2200)throw new Error('Instagram captions are limited to 2,200 characters.');
+ if(ordered) {
+  const limits=CAROUSEL_LIMITS[provider];
+  if(!limits||media.length<limits[0]||media.length>limits[1])throw new Error('Invalid carousel length.');
+ }
  if(provider==='tiktok'&&new Set(media.map(m=>m.url)).size!==media.length)throw new Error('Select each TikTok media item only once.');
  for(const m of media) {
   if(!m.bytes||!m.width||!m.height)throw new Error('Media size and dimensions must be verified.');
   if(m.type==='image'&&(m.bytes>8*1024*1024||m.mimeType!=='image/jpeg'))throw new Error('Images must be JPEG and at most 8 MB.');
-  if(provider==='instagram'&&m.type==='image'&&(m.width<320||m.width>1440||m.width/m.height<0.8||m.width/m.height>1.91))throw new Error('Instagram images need width 320–1440 and aspect ratio 4:5–1.91:1.');
+  if(input.kind==='story'&&(m.width*16!==m.height*9 || m.width<540 || m.height<960))throw new Error('Use 9:16 Story media, ideally 1080×1920.');
+  if(input.kind==='story'&&m.type==='video'&&((m.duration||0)<3||(m.duration||0)>60))throw new Error('Story videos must be 3–60 seconds.');
+  if(provider==='instagram'&&input.kind!=='story'&&m.type==='image'&&(m.width<320||m.width>1440||m.width/m.height<0.8||m.width/m.height>1.91))throw new Error('Instagram images need width 320–1440 and aspect ratio 4:5–1.91:1.');
   if(m.type==='video'&&(!m.duration||m.duration<=0||m.mimeType!=='video/mp4'))throw new Error('Use a verified MP4 video.');
   if(provider==='tiktok'&&((m.duration||0)>600||Math.min(m.width,m.height)<360))throw new Error('TikTok media exceeds the supported limits.');
   if(provider==='instagram'&&m.type==='video'&&((m.duration||0)>900||(m.duration||0)<3))throw new Error('Instagram video duration must be 3–900 seconds.');

@@ -4,6 +4,7 @@ import { blankMetrics, type AudienceDemographics, type ConnectorResult, type Obs
 import { getContent } from '../workspace.js';
 import { listAccounts, loadSecret, putAccount, saveSecret } from './store.js';
 import { publicMediaUrl, type PreparedMedia } from './media.js';
+import { carouselPdf } from './carousel-pdf.js';
 import { PublicationValidationError } from './publish-providers.js';
 import type { PublishInput, PublishJob, PublishResult, SocialAccount } from './types.js';
 
@@ -118,15 +119,33 @@ export function linkedInResult(data: any, targetId: string, caption?: string): P
   if (['failed', 'cancelled'].includes(entry.status) || ['draft', 'pending_approval', 'cancelled', 'failed'].includes(post.status)) return { state: 'unknown', remoteId, errorCode: 'publication_unconfirmed', error: 'Review the existing LinkedIn post in Zernio before retrying.', phase };
   return { state: 'processing', remoteId, phase };
 }
-export async function submitLinkedIn(a: SocialAccount, input: PublishInput, caption: string, media: PreparedMedia[], job: PublishJob, persist: (result: PublishResult) => Promise<void>, cover?: PreparedMedia): Promise<PublishResult> {
+export async function submitLinkedIn(a: SocialAccount, input: PublishInput, caption: string, media: PreparedMedia[], job: PublishJob, persist: (result: PublishResult) => Promise<void>, cover?: PreparedMedia, title = 'Carousel'): Promise<PublishResult> {
   const key = await keyFor(a.credentialSource), targetId = String(a.metadata.zernioAccountId || '');
   try {
     const { health, scopes } = await verifyTarget(key, targetId, a.externalId);
     if (!health.permissions.canPost || !scopes.includes('w_organization_social')) throw new Error('Organization publishing permission required.');
   } catch { throw new PublicationValidationError('LinkedIn organization identity or publishing permission could not be verified. Reconnect this exact page.'); }
   if (input.mode !== 'direct') throw new PublicationValidationError('LinkedIn supports direct publishing here.');
+  let mediaItems = media.map(m => ({ type: m.type as string, url: publicMediaUrl(m.id), ...(m.type === 'video' && cover ? { thumbnail: publicMediaUrl(cover.id) } : {}) }));
+  const isDocument = input.kind === 'document';
+  if (isDocument) {
+    try {
+      const pdf = await carouselPdf(media, title);
+      const { publicUrl, uploadUrl } = await api(key, '/media/presign', { filename: 'carousel.pdf', contentType: 'application/pdf', size: pdf.length }, `${job.id}-pdf`);
+      const upload = new URL(uploadUrl);
+      const published = new URL(publicUrl);
+      if (upload.protocol !== 'https:' || upload.username || upload.password || !upload.hostname.endsWith('.r2.cloudflarestorage.com')
+        || published.origin !== 'https://media.zernio.com' || published.username || published.password || !published.pathname.endsWith('.pdf')) throw new Error('Unexpected PDF upload destination.');
+      const result = await fetch(upload, { method: 'PUT', redirect: 'error', signal: AbortSignal.timeout(90_000),
+        headers: { 'Content-Type': 'application/pdf' }, body: pdf as unknown as BodyInit });
+      if (!result.ok) throw new Error('Zernio did not accept the PDF upload.');
+      mediaItems = [{ type: 'document', url: published.href }];
+    } catch {
+      throw new PublicationValidationError('Could not prepare or upload the LinkedIn carousel PDF. Check the images and Zernio media permissions.');
+    }
+  }
   try {
-    const data = await api(key, '/posts', { content: caption, mediaItems: media.map(m => ({ type: m.type, url: publicMediaUrl(m.id), ...(m.type === 'video' && cover ? { thumbnail: publicMediaUrl(cover.id) } : {}) })), platforms: [{ platform: 'linkedin', accountId: targetId }], publishNow: true }, job.id);
+    const data = await api(key, '/posts', { content: caption, mediaItems, platforms: [{ platform: 'linkedin', accountId: targetId, ...(isDocument ? { platformSpecificData: { documentTitle: title.trim().slice(0, 200) || 'Carousel' } } : {}) }], publishNow: true }, job.id);
     const result = linkedInResult(data, targetId, caption);
     // Save the handle before any further reads, even if the provider is still processing.
     await persist(result);

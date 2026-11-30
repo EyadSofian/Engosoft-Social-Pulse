@@ -15,14 +15,14 @@ import { listAccounts, cancelQueued } from './social/store.js';
 import { getContent, reopenContent } from './workspace.js';
 import { contentMedia, attachImage, resolveMedia } from './social/media.js';
 import { attachVideoStream } from './social/video-upload.js';
-import { CALENDAR_PLATFORMS, type CalendarPostInput } from '../src/domain/calendar-post.js';
+import { CALENDAR_MEDIA_TYPES, CALENDAR_PLATFORMS, type CalendarPostInput } from '../src/domain/calendar-post.js';
 
 defineSchema(`CREATE TABLE IF NOT EXISTS dashboard_calendar_posts (
  id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, input_json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );`);
 const inputSchema = z.object({
   title: z.string().trim().min(1).max(200), caption: z.string().max(63206), date: z.string().max(10), time: z.string().max(5), timezone: z.string().max(100),
-  mediaType: z.enum(['image', 'reel', 'video', 'carousel']), mediaSource: z.enum(['drive', 'upload']), design: z.string().max(2048), thumbnail: z.string().max(2048),
+  mediaType: z.enum(CALENDAR_MEDIA_TYPES), mediaSource: z.enum(['drive', 'upload']), design: z.string().max(2048), thumbnail: z.string().max(2048),
   mediaIds: z.array(z.string().uuid()).max(35), mediaOrder: z.partialRecord(z.enum(CALENDAR_PLATFORMS), z.array(z.string().uuid()).max(35)).optional(), platforms: z.array(z.enum(CALENDAR_PLATFORMS)).min(1).max(6),
   targets: z.partialRecord(z.enum(CALENDAR_PLATFORMS), z.string().max(200)), notes: z.string().max(5000),
   youtubePrivacy: z.string().max(30), youtubeCategory: z.string().max(10), madeForKids: z.enum(['', 'YES', 'NO']),

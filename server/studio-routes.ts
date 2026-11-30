@@ -61,15 +61,16 @@ async function editableItem(req: express.Request, res: express.Response) {
   if (item.creative.svgTemplate || !/^[0-9a-f-]{36}$/.test(item.creative.requestId)) { res.status(400).json({ error: 'أُنشئ هذا المنشور من قالب SVG؛ عدّله من القالب.', code: 'svg_template' }); return null; }
   return item;
 }
-type StudioFormat = 'feed' | 'story' | 'landscape' | 'video';
+type StudioFormat = 'feed' | 'square' | 'story' | 'landscape' | 'video';
 const formatOf = (directionId: string, requestId?: string): StudioFormat => {
+  if (directionId.endsWith('-square')) return 'square';
   if (directionId.endsWith('-video')) return 'video';
   if (directionId.endsWith('-story')) return 'story';
   if (directionId.endsWith('-landscape')) return 'landscape';
-  try { const format = requestId && loadFullCreativeRun(requestId).request.format; if (format && ['feed','story','landscape','video'].includes(format)) return format; } catch { /* Older trace unavailable. */ }
+  try { const format = requestId && loadFullCreativeRun(requestId).request.format; if (format && ['feed','square','story','landscape','video'].includes(format)) return format; } catch { /* Older trace unavailable. */ }
   return 'feed';
 };
-const sizeOf = (format: StudioFormat) => format === 'story' ? { width: 1080, height: 1920 } : format === 'landscape' ? { width: 1200, height: 630 } : format === 'video' ? { width: 1280, height: 720 } : { width: 1080, height: 1350 };
+const sizeOf = (format: StudioFormat) => format === 'square' ? { width: 1080, height: 1080 } : format === 'story' ? { width: 1080, height: 1920 } : format === 'landscape' ? { width: 1200, height: 630 } : format === 'video' ? { width: 1280, height: 720 } : { width: 1080, height: 1350 };
 const safeAreaOf = (format: StudioFormat) => format === 'story' ? { top: 230, right: 0, bottom: 330, left: 0 } : undefined;
 
 /**

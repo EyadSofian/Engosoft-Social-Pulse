@@ -284,11 +284,11 @@ export const canvasBrief = (preset: PublishingPreset): string =>
   describeCanvas({ id: preset.id, title: `${preset.channel} ${preset.name.en}`, seen: seenOn(preset), width: preset.width, height: preset.height, safe: preset.safe });
 
 /** A post's finished images: the main design, the three slots and the sizes designed for single presets. */
-export interface CreativeImages { requestId?: string; reelCover?: ReelCover; reelCovers?: ReelCovers; imageUrl?: string; storyUrl?: string; landscapeUrl?: string; youtubeUrl?: string; sizes?: Record<string, string> }
+export interface CreativeImages { requestId?: string; reelCover?: ReelCover; reelCovers?: ReelCovers; imageUrl?: string; storyUrl?: string; landscapeUrl?: string; youtubeUrl?: string; sizes?: Record<string, string>; pages?: Partial<Record<'feed' | 'square' | 'story', string[]>> }
 
 /** The post sizes a platform publishes in its feed, preferred first (covers and banners are never posted). */
 const POST_SIZES: Partial<Record<Channel, string[]>> = {
-  facebook: ['facebook-feed', 'facebook-square', 'facebook-link'],
+  facebook: ['facebook-square', 'facebook-feed', 'facebook-link'],
   instagram: ['instagram-feed', 'instagram-grid', 'instagram-square'],
   linkedin: ['linkedin-feed', 'linkedin-square', 'linkedin-landscape'],
   x: ['x-portrait', 'x-landscape', 'x-square'],
@@ -313,6 +313,14 @@ export function imageForChannel(channel: Channel, creative?: CreativeImages | nu
   return own || (slot ? (creative[slot] as string | undefined) : undefined) || creative.imageUrl;
 }
 
+const STORY_SIZE: Partial<Record<Channel, string>> = { facebook: 'facebook-story', instagram: 'instagram-story', snapchat: 'snapchat-story' };
+
+/** A Story-sized export. Keep feed images out of the Story choice. */
+export function storyForChannel(channel: Channel, creative?: CreativeImages | null) {
+  const id = STORY_SIZE[channel];
+  return id ? creative?.sizes?.[id] || creative?.storyUrl || creative?.pages?.story?.[0] : undefined;
+}
+
 /** Every finished image on a post, once each: what may be published or picked for a carousel. */
 export const creativeImageUrls = (creative?: CreativeImages | null): string[] =>
-  creative ? [...new Set([creative.imageUrl, creative.storyUrl, creative.landscapeUrl, creative.youtubeUrl, creative.reelCover?.url, ...Object.values(creative.reelCovers ?? {}).map((cover) => cover.url), ...Object.values(creative.sizes ?? {})].filter((url): url is string => Boolean(url)))] : [];
+  creative ? [...new Set([creative.imageUrl, creative.storyUrl, creative.landscapeUrl, creative.youtubeUrl, creative.reelCover?.url, ...Object.values(creative.reelCovers ?? {}).map((cover) => cover.url), ...Object.values(creative.sizes ?? {}), ...Object.values(creative.pages ?? {}).flat()].filter((url): url is string => Boolean(url)))] : [];
