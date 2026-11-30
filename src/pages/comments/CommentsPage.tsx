@@ -35,7 +35,8 @@ export function CommentsPage() {
   const detailId = useId();
   const posts = useMemo(() => store.data.posts.filter(post => isCommentPlatform(post.platform)), [store.data.posts]);
   const accounts = useMemo(() => Array.from(new Map(posts.map(post => [accountKey(post), `${channelName[post.platform]} · ${post.accountName}`]))), [posts]);
-  const selected = posts.find(post => post.key === query.get('post'));
+  const postKey = query.get('commentPost') ?? query.get('post');
+  const selected = posts.find(post => post.key === postKey);
   const search = term.trim().toLocaleLowerCase();
   const found = posts.filter(post => (!account || accountKey(post) === account) &&
     (!search || `${post.title} ${post.accountName}`.toLocaleLowerCase().includes(search)));
@@ -47,7 +48,7 @@ export function CommentsPage() {
     if (selectedKey) details.current?.focus();
   }, [selectedKey]);
   const clear = () => {
-    setQuery({ post: null });
+    setQuery({ commentPost: null, post: null });
     requestAnimationFrame(() => list.current?.focus());
   };
 
@@ -74,7 +75,7 @@ export function CommentsPage() {
             {found.length ? <ul className="comment-workspace__posts">
               {found.slice(0, limit).map(post => <li key={post.key}>
                 <button type="button" className="comment-workspace__post" aria-pressed={selected?.key === post.key} aria-controls={detailId}
-                  onClick={() => setQuery({ post: post.key }, { replace: false })}>
+                  onClick={() => setQuery({ commentPost: post.key, post: null }, { replace: false })}>
                   <Thumb post={post} />
                   <span className="comment-workspace__post-text">
                     <strong dir="auto">{post.title || t('Post without a caption', 'منشور بدون نص')}</strong>
