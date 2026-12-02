@@ -45,7 +45,7 @@ async function plan(item: StoredContent, account: SocialAccount): Promise<Omit<P
     ? (await contentMedia(item.id, true)).find(m => m.variantFor === 'instagram' && m.sourceAssetId === original.id) : undefined;
   const image = variant?.url || originalImage;
   // A post of several pages (a course schedule) always goes out whole, as a carousel.
-  const pages = video ? [] : carouselPages(item.creative);
+  const pages = video ? [] : carouselPages(item.creative, account.provider);
   const limits = CAROUSEL_LIMITS[account.provider];
   if (pages.length && (!limits || pages.length > limits[1])) return no('too_many_pages');
   const choice = pages.length ? { kind: account.provider === 'linkedin' ? 'document' as const : 'carousel' as const, media: pages.map((url) => ({ url })) }

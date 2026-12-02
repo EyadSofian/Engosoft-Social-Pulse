@@ -1,4 +1,4 @@
-import { carouselPages, creativeImageUrls, imageForChannel, storyForChannel } from '../../domain/output-presets';
+import { carouselPages, carouselSizes, creativeImageUrls, imageForChannel, storyForChannel, type PageSize } from '../../domain/output-presets';
 import { useEffect, useMemo, useState } from 'react';
 import { DateTime } from 'luxon';
 import { CalendarClock, Check, Film, CircleAlert, Clock, Copy, Download, ExternalLink, Hand, Loader2, RotateCcw, Send, Zap } from 'lucide-react';
@@ -39,6 +39,7 @@ type Order = Partial<Record<CalendarPlatform, string[]>>;
 interface Destination { accountId: string; provider: Channel; name: string; options: boolean; blocked: string; kind: 'text' | 'image' | 'video' | 'carousel' | 'document' | 'story' | null; media: { url: string }[]; /** Blocked by the account's connection: fixed in Connections. */ reconnect?: boolean }
 type Outcome = { sending: true } | { sending: false; job?: Pick<JobRow, 'id' | 'state' | 'url' | 'error'>; error?: string };
 
+const SIZE_LABEL: Record<PageSize, [string, string]> = { feed: ['4:5 · 1080×1350', '4:5 · 1080×1350'], square: ['Square · 1080×1080', 'مربع · 1080×1080'], story: ['9:16 · 1080×1920', '9:16 · 1080×1920'] };
 const PRIVACY: Record<string, [string, string]> = {
   PUBLIC_TO_EVERYONE: ['Everyone', 'الكل'], MUTUAL_FOLLOW_FRIENDS: ['Friends', 'الأصدقاء'], FOLLOWER_OF_CREATOR: ['Followers', 'المتابعين'], SELF_ONLY: ['Only me', 'أنا بس'],
 };
@@ -129,6 +130,8 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       } else if (pages.length) {
         setFormat('carousel');
         setSlides(pages);
+        // Each platform starts on its own usual size; the size menu beside the account changes it.
+        setOrders(Object.fromEntries(CALENDAR_PLATFORMS.filter((c) => c in CAROUSEL_LIMITS).map((c) => [c, carouselPages(item.creative, c)])));
       } else {
         setSlides(board.media.filter(m => m.type === 'image' && !m.role).map(m => m.url).slice(0, 35));
       }
@@ -351,7 +354,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
                       && a.capabilities[next === 'story' ? 'publish_story' : 'publish_carousel'] === 'available').map(a => a.id)));
                 }}>
                   {!pages.length && <option value="post">{t('Feed post', 'منشور عادي')}</option>}
-                  <option value="carousel">{pages.length ? t(`Photo carousel · all ${pages.length} pages`, `كاروسيل صور · كل الصفحات (${pages.length})`) : t('Photo carousel', 'كاروسيل صور')}</option>
+                  <option value="carousel">{pages.length ? t('Photo carousel · all pages', 'كاروسيل صور · كل الصفحات') : t('Photo carousel', 'كاروسيل صور')}</option>
                   <option value="story">{t('Story · 9:16', 'ستوري · 9:16')}</option>
                 </select>
               </label>
@@ -399,6 +402,16 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
                       <span className="composer-account__name"><b><bdi>{d.name}</bdi></b><small>{d.blocked || (d.options ? t('Asks for its choices below', 'محتاج اختياراته تحت') : t('Publishes by itself', 'بيتنشر لوحده'))}{d.reconnect && can('connections.manage') && <> <Link to="/connections">{t('Open Connections', 'افتح ربط المنصات')}</Link></>}</small></span>
                       {!d.blocked && (d.options ? <span className="composer-way" data-way="options">{platformOf(d.provider).name}</span> : <span className="composer-way" data-way="auto"><Zap size={12} /> {t('Automatic', 'تلقائي')}</span>)}
                     </label>
+                    {on && format === 'carousel' && (() => {
+                      const sizes = carouselSizes(item.creative, d.provider);
+                      if (!sizes.length) return null;
+                      const current = sizes.find((size) => d.media.length > 0 && d.media.every((m) => item.creative?.pages?.[size]?.includes(m.url)));
+                      return <label className="composer-size"><span>{t(`Size on ${platformOf(d.provider).name}`, `المقاس على ${platformOf(d.provider).name}`)}</span>
+                        <select className="ui-input" value={current ?? ''} onChange={(event) => setOrders((list) => ({ ...list, [d.provider]: carouselPages(item.creative, d.provider, event.target.value as PageSize) }))}>
+                          {!current && <option value="" disabled>{t('Mixed: chosen by hand', 'مختلط: اختيار يدوي')}</option>}
+                          {sizes.map((size) => <option key={size} value={size}>{`${t(...SIZE_LABEL[size])} · ${t(`${carouselPages(item.creative, d.provider, size).length} pages`, `${carouselPages(item.creative, d.provider, size).length} صفحات`)}`}</option>)}
+                        </select></label>;
+                    })()}
                     {on && d.options && !held && <AccountChoices destination={d} choices={choiceOf(d.accountId)} creator={creators[d.accountId]} onChange={(patch) => setChoice(d.accountId, patch)} />}
                     {held && <p className="composer-account__note"><Clock size={13} /> {t('Publish it from here at the time: TikTok and YouTube ask for their choices when posting.', 'تنشره من هنا في الموعد: تيك توك ويوتيوب بيطلبوا اختياراتهم وقت النشر.')}</p>}
                   </li>;

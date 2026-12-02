@@ -322,3 +322,33 @@ test('a publisher adds a platform at publishing time; others cannot, and nothing
   facebook();
   assert.equal((await queue.publishNow(admin, item.id, [page.id]))[0].error, undefined, 'the one caption serves the added platform');
 });
+
+test('each platform carries its own page size, and a chosen size wins', async () => {
+  const { carouselPages, carouselSizes } = await import('../src/domain/output-presets');
+  const creative = { pages: { feed: ['f1', 'f2'], square: ['s1', 's2', 's3'], story: ['v1', 'v2'] } };
+  assert.deepEqual(carouselPages(creative, 'facebook'), ['s1', 's2', 's3']);
+  assert.deepEqual(carouselPages(creative, 'instagram'), ['f1', 'f2']);
+  assert.deepEqual(carouselPages(creative, 'facebook', 'feed'), ['f1', 'f2']);
+  assert.deepEqual(carouselSizes({ pages: { square: ['s1', 's2'] } }, 'instagram'), ['square'], 'only sizes that were drawn');
+  assert.deepEqual(carouselSizes({ pages: { feed: ['f1'] } }, 'facebook'), [], 'one page is a single image');
+});
+
+test('a schedule with both sizes goes to the Facebook page in the square pages, and in 4:5 when that is chosen', async () => {
+  const { randomUUID } = await import('node:crypto');
+  const draw = async (height: number, count: number) => Promise.all(Array.from({ length: count }, async (_, i) => {
+    const name = `${randomUUID()}.png`;
+    await sharp({ create: { width: 1080, height, channels: 3, background: { r: 20 * i, g: height % 255, b: 90 } } }).png().toFile(join(directory, 'uploads', name));
+    return `/api/uploads/${name}`;
+  }));
+  const pages = { feed: await draw(1350, 2), square: await draw(1080, 3) };
+  const make = () => ws.createContent(admin, { title: 'Two sizes', channels: ['facebook'], captions: { facebook: 'caption' }, creative: { requestId: 'schedule', directionId: 'schedule', imageUrl: pages.feed[0], pages } } as never);
+  let sent = countingFacebook();
+  await queue.publishNow(admin, (await make()).id, [page.id]);
+  assert.equal(sent.photos.length, 3, 'square by default on Facebook');
+  const chosen = await make();
+  await queue.schedulePreparedPublications(admin, chosen.id, [{ contentId: chosen.id, accountId: page.id, kind: 'carousel', media: pages.feed.map((url) => ({ url })), mode: 'direct', consent: true } as never], inMinutes(5));
+  await db.run('UPDATE social_publish_queue SET publish_at=? WHERE content_id=?', [inMinutes(-1), chosen.id]);
+  sent = countingFacebook();
+  await queue.runDuePublications();
+  assert.equal(sent.photos.length, 2, 'the chosen 4:5 pages');
+});

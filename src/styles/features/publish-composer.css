@@ -534,3 +534,6 @@ li[data-blocked] .composer-account {
   .composer[data-format='story'] .composer__preview { order: 0; }
   .composer-story-preview { width: min(100%, 220px); }
 }
+
+.composer-size { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 0 12px 10px; font-size: 13px; }
+.composer-size select { width: auto; min-width: 200px; }

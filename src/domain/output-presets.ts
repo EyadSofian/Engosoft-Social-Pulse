@@ -321,13 +321,18 @@ export function storyForChannel(channel: Channel, creative?: CreativeImages | nu
   return id ? creative?.sizes?.[id] || creative?.storyUrl || creative?.pages?.story?.[0] : undefined;
 }
 
+export type PageSize = 'feed' | 'square' | 'story';
+/** The sizes a several-page post was drawn in that a platform can take as a carousel, its usual size first (Facebook: square, as for single images). */
+export function carouselSizes(creative?: CreativeImages | null, channel?: Channel): PageSize[] {
+  const order: PageSize[] = channel === 'facebook' ? ['square', 'feed'] : channel === 'tiktok' ? ['feed', 'square', 'story'] : ['feed', 'square'];
+  return order.filter((size) => (creative?.pages?.[size]?.length ?? 0) > 1);
+}
 /**
- * The slides of a post made of several pages (a course schedule), in order: the 4:5 pages, else the square ones.
- * Empty when the post is a single image. Such a post goes out as a carousel with every page, never one page alone.
+ * The slides of a post made of several pages (a course schedule), in order, in the chosen size or the platform's
+ * usual one. Empty when the post is a single image. Such a post goes out with every page, never one page alone.
  */
-export function carouselPages(creative?: CreativeImages | null): string[] {
-  const pages = [creative?.pages?.feed, creative?.pages?.square].find((list) => list?.length) ?? [];
-  return pages.length > 1 ? [...new Set(pages)] : [];
+export function carouselPages(creative?: CreativeImages | null, channel?: Channel, size: PageSize | undefined = carouselSizes(creative, channel)[0]): string[] {
+  return size ? [...new Set(creative?.pages?.[size] ?? [])] : [];
 }
 
 /** Every finished image on a post, once each: what may be published or picked for a carousel. */
