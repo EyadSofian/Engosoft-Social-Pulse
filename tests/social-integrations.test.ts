@@ -331,6 +331,30 @@ test('Facebook duplicate submissions make a single write and require read-after-
  const input={contentId:item.id,accountId:a.id,kind:'text',media:[],mode:'direct',consent:true} as any;
  const result=await publishing.publish(admin,input);assert.equal(result.state,'published');assert.equal(result.externalId,'page_post');const again=await publishing.publish(admin,input);assert.equal(again.id,result.id);assert.equal(writes,1);assert.equal((await ws.getContent(item.id))?.status,'published');
 });
+test('a workspace (env:meta) Page post is read back with the Page token, not the user token that cannot see it',async()=>{
+ process.env.META_ACCESS_TOKEN='meta-user-token';
+ const a=await accounts.registerAccount('facebook','saudi-page','Saudi Page',admin.id,'env:meta',['pages_manage_posts']);
+ const item=await ws.createContent(admin,{title:'Saudi page post',channels:['facebook'],captions:{facebook:'copy'},creative:{requestId:'x',directionId:'x',imageUrl:'/api/creatives/x/x.png'}});
+ await ws.transition(admin,item.id,'ready_for_review',{});await ws.transition(admin,item.id,'approved',{});
+ const reads:string[]=[];
+ mock((url,init)=>{
+  const auth=String((init?.headers as Record<string,string>|undefined)?.Authorization||'');
+  if(url.includes('/me/accounts'))return Response.json({data:[{id:'saudi-page',access_token:'meta-page-token',tasks:['CREATE_CONTENT']}]});
+  if(init?.method==='POST')return auth.endsWith('meta-page-token')?Response.json({id:'saudi-page_1'}):Response.json({error:{code:200}},{status:403});
+  reads.push(auth);
+  // What Facebook answers this Page's user token: code 100, subcode 33.
+  if(!auth.endsWith('meta-page-token'))return Response.json({error:{code:100,error_subcode:33,message:'Unsupported get request. Object does not exist or cannot be loaded due to missing permissions.'}},{status:400});
+  return Response.json({id:'saudi-page_1',from:{id:'saudi-page'},is_published:true,permalink_url:'https://facebook.com/saudi-page_1'});
+ });
+ const r=await publishing.publish(admin,{contentId:item.id,accountId:a.id,kind:'text',media:[],mode:'direct',consent:true} as any);
+ assert.equal(r.state,'published',r.error);assert.equal(r.url,'https://facebook.com/saudi-page_1');
+ assert.ok(reads.length&&reads.every((h)=>h.endsWith('meta-page-token')),'every read of the Page post uses the Page token');
+ delete process.env.META_ACCESS_TOKEN;
+});
+test('a provider rejection keeps the platform\'s own reason and subcode',async()=>{
+ mock(()=>Response.json({error:{code:100,error_subcode:33,message:'Unsupported post request.',error_user_msg:''}},{status:400}));
+ await assert.rejects(()=>http.request('https://graph.facebook.com/v24.0/x'),(e:any)=>e.code==='100'&&/HTTP 400, 100\)\. subcode 33 · Unsupported post request\./.test(e.message));
+});
 test('ambiguous Facebook write is retained and never uploaded again',async()=>{
  const a=(await store.getAccount('facebook:page'))!;
  const item=await ws.createContent(admin,{title:'Approved ambiguous',channels:['facebook'],captions:{facebook:'copy'},creative:{requestId:'x',directionId:'x',imageUrl:'x'}});await ws.transition(admin,item.id,'ready_for_review',{});await ws.transition(admin,item.id,'approved',{});

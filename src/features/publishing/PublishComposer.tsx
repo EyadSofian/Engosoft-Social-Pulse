@@ -455,6 +455,7 @@ export function plainError(message: string, t: (en: string, ar: string) => strin
   if (/\b401\b|reconnect_required|expired|invalid[_ ]?token|OAuthException|authorization/i.test(message)) return t('The account needs reconnecting in Connections, then try again.', 'الحساب محتاج إعادة ربط من صفحة ربط المنصات، وبعدين حاول تاني.');
   if (/\b429\b|rate.?limit|quota|too many/i.test(message)) return t('The platform asked us to slow down. Try again in a few minutes.', 'المنصة طلبت نستنى شوية. حاول تاني بعد دقايق.');
   if (/timeout|timed out|network|ECONN|fetch failed|\b5\d\d\b/i.test(message)) return t('The platform did not answer. Check the account before trying again, so it is not posted twice.', 'المنصة ما ردتش. راجع الحساب قبل ما تحاول تاني علشان المنشور ما يتكررش.');
+  if (/HTTP 400, 100\)/.test(message)) return t('Facebook refused this request for this Page (code 100): the reason is in the line below. Check the Page in Facebook before trying again, so it is not posted twice.', 'فيسبوك رفض الطلب للصفحة دي (كود 100)، والسبب مكتوب في السطر اللي تحت. راجع الصفحة على فيسبوك قبل ما تحاول تاني علشان المنشور ما يتكررش.');
   if (/privacy|creator/i.test(message)) return t('TikTok changed the account options. Choose who can see it again.', 'تيك توك غيّر اختيارات الحساب. اختار مين يشوف المنشور تاني.');
   return null;
 }

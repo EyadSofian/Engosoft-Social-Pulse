@@ -12,6 +12,18 @@ export class PublicationValidationError extends Error {}
 export type Persist=(result:PublishResult)=>Promise<void>;
 const tik='https://open.tiktokapis.com/v2/post/publish/';
 const graphPost=(path:string,token:string,value:unknown)=>postJSON(`${graphBase()}/${path}`,token,value);
+/**
+ * The selected Facebook Page's own token. With env:meta the stored token is a user token: it may write through the
+ * Page token but cannot always read the Page's posts back (Facebook answers code 100), so writes *and* reads of Page
+ * posts go through the Page token. `write` also requires the right to create content on that Page.
+ */
+async function facebookPageToken(account:SocialAccount,token:string,write=false):Promise<string> {
+ if(account.credentialSource!=='env:meta')return token;
+ const pages=await graphRead('me/accounts',token,{fields:'id,access_token,tasks',limit:'100'});
+ const page=pages.data?.find((p:any)=>p.id===account.externalId);
+ if(!page?.access_token||write&&!page.tasks?.some((t:string)=>['CREATE_CONTENT','MANAGE'].includes(t)))throw new ProviderError(403,'page_create_content_required');
+ return page.access_token;
+}
 const remoteId=(id:unknown)=>{if(typeof id!=='string'||!id)throw new ProviderError(502,'missing_remote_id');return id;};
 export async function creatorInfo(account:SocialAccount) {return (await postJSON(tik+'creator_info/query/',await accessToken(account),{})).data;}
 /** Bytes [start, end) of a file, read on their own: a 200 MB video is never held in memory whole (Railway bills RAM). */
@@ -38,13 +50,7 @@ export async function submit(account:SocialAccount,input:PublishInput,caption:st
  if (cover && input.kind === 'video' && ['facebook', 'youtube'].includes(account.provider)) await saveSecret(`video-cover:${job.id}`, { file: cover.file, mimeType: cover.mimeType, applied: false });
  if(account.provider==='facebook') {
   // Resolve the selected Page token, rather than posting with a user token.
-  let pageToken=token;
-  if(account.credentialSource==='env:meta') {
-   const pages=await graphRead('me/accounts',token,{fields:'id,access_token,tasks',limit:'100'});
-   const page=pages.data?.find((p:any)=>p.id===account.externalId);
-   if(!page?.access_token||!page.tasks?.some((t:string)=>['CREATE_CONTENT','MANAGE'].includes(t)))throw new ProviderError(403,'page_create_content_required');
-   pageToken=page.access_token;
-  }
+  const pageToken=await facebookPageToken(account,token,true);
   if(input.kind==='carousel'||input.kind==='story') {
    const m=media[0];
    if(input.kind==='story')await persist({state:'processing',phase:'facebook_story'});
@@ -175,12 +181,13 @@ export async function poll(account:SocialAccount,job:PublishJob):Promise<Publish
   return {state:'processing',phase:c.status_code==='FINISHED'?'instagram_ready':'instagram_container'};
  }
  if(account.provider==='facebook'&&id) {
+  const pageToken=await facebookPageToken(account,token);
   if(job.phase==='facebook_video') {
-   const v=await graphRead(id,token,{fields:'id,status,permalink_url'});
+   const v=await graphRead(id,pageToken,{fields:'id,status,permalink_url'});
    if(v.status?.video_status==='ready')return {state:'published',externalId:id,url:v.permalink_url||'',error:await applySavedVideoCover(account, job, id, token)};
    if(v.status?.video_status==='error')return {state:'failed',error:'Facebook video processing failed.'};return {state:'processing'};
   }
-  const p=await graphRead(id,token,{fields:'id,is_published,permalink_url'});return p.is_published===true?{state:'published',externalId:p.id,url:p.permalink_url||''}:{state:'processing'};
+  const p=await graphRead(id,pageToken,{fields:'id,is_published,permalink_url'});return p.is_published===true?{state:'published',externalId:p.id,url:p.permalink_url||''}:{state:'processing'};
  }
  if(account.provider==='snapchat'&&id&&job.phase==='snapchat_spotlight') {
   const r=await request(`https://businessapi.snapchat.com/v1/public_profiles/${encodeURIComponent(account.externalId)}/spotlights/${encodeURIComponent(id)}`,{headers:headers(token)},true);
@@ -222,13 +229,14 @@ export async function verifyEvidence(account:SocialAccount,externalId:string,job
   if(story&&m)return {state:'published',externalId};
   if(m?.permalink)return {state:'published',externalId,url:m.permalink};
  } else if(account.provider==='facebook') {
+  const pageToken=await facebookPageToken(account,token);
   if(job.kind==='story'||job.phase==='facebook_story') {
-   const stories=await graphRead(`${encodeURIComponent(account.externalId)}/stories`,token,{limit:'100'});
+   const stories=await graphRead(`${encodeURIComponent(account.externalId)}/stories`,pageToken,{limit:'100'});
    const story=stories.data?.find((s:any)=>String(s.post_id)===externalId&&['PUBLISHED','ARCHIVED'].includes(s.status));
    if(story)return {state:'published',externalId,url:story.url};
    throw new PublicationValidationError('This exact Story could not be verified on the selected Facebook Page.');
   }
-  const p=await graphRead(id,token,{fields:'id,from,is_published,permalink_url'});
+  const p=await graphRead(id,pageToken,{fields:'id,from,is_published,permalink_url'});
   if(p.id===externalId&&p.from?.id===account.externalId&&p.is_published===true)return {state:'published',externalId,url:p.permalink_url||''};
  } else if(account.provider==='youtube') {
   const r=await request(`https://www.googleapis.com/youtube/v3/videos?${new URLSearchParams({part:'snippet,status,processingDetails',id:externalId})}`,{headers:headers(token)},true),v=r.items?.find((x:any)=>x.id===externalId&&x.snippet?.channelId===account.externalId);
