@@ -354,6 +354,15 @@ export async function markPublishedWhenComplete(contentId: string, actorId: stri
   return true;
 }
 
+/** Adds platforms to a post; the ones it has stay. The text and design do not change, so an approved post stays approved. */
+export async function addChannels(user: AuthUser, item: StoredContent, channels: Channel[]): Promise<StoredContent> {
+  const added = [...new Set(channels)].filter((channel) => !item.channels.includes(channel));
+  if (!added.length) return item;
+  await db.run('UPDATE content_items SET channels_json=?, updated_at=? WHERE id=?', [JSON.stringify([...item.channels, ...added]), new Date().toISOString(), item.id]);
+  await log(item.id, user.id, 'version', `أُضيفت منصات عند النشر: ${added.join(', ')}`);
+  return (await getContent(item.id))!;
+}
+
 /** A design, an uploaded image or video, or (for text posts) a caption on one of its platforms. */
 async function hasSomethingToPublish(item: StoredContent): Promise<boolean> {
   if (item.creative) return true;

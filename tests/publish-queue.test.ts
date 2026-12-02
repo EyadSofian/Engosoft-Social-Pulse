@@ -263,3 +263,62 @@ test('Instagram confirms Stories through the active Stories collection', async (
   assert.equal(confirmed.externalId, 'instagram-story-post');
   assert.deepEqual(paths, ['content_publishing_limit', 'media', 'story-container', 'media_publish', 'stories']);
 });
+
+/** A post of several pages, as the course schedule saves it. */
+async function scheduleItem(title: string, count = 4) {
+  const { randomUUID } = await import('node:crypto');
+  mkdirSync(join(directory, 'uploads'), { recursive: true });
+  const feed: string[] = [];
+  for (let i = 0; i < count; i++) {
+    const name = `${randomUUID()}.png`;
+    await sharp({ create: { width: 1080, height: 1350, channels: 3, background: { r: 10 * i, g: 60, b: 200 } } }).png().toFile(join(directory, 'uploads', name));
+    feed.push(`/api/uploads/${name}`);
+  }
+  return ws.createContent(admin, { title, channels: ['facebook'], captions: { facebook: 'caption' }, creative: { requestId: 'schedule', directionId: 'schedule', imageUrl: feed[0], sizes: { 'facebook-feed': feed[0] }, pages: { feed } } as never });
+}
+function countingFacebook() {
+  const photos: string[] = [], posts: unknown[] = [];
+  globalThis.fetch = async (url, init) => {
+    if (init?.method === 'POST') {
+      if (String(url).includes('/photos')) { photos.push(String(url)); return Response.json({ id: `photo-${photos.length}` }); }
+      posts.push(init.body); return Response.json({ id: 'page-1_post-9' });
+    }
+    return Response.json({ id: 'page-1_post-9', is_published: true, permalink_url: 'https://facebook.com/page-1_post-9' });
+  };
+  return { photos, posts };
+}
+
+test('a course schedule published the simple way goes out as a carousel with every page', async () => {
+  const item = await scheduleItem('Schedule now');
+  assert.equal((await queue.publishTargets(item)).find((t) => t.accountId === page.id)?.kind, 'carousel');
+  const sent = countingFacebook();
+  const [result] = await queue.publishNow(admin, item.id, [page.id]);
+  assert.equal(result.error, undefined);
+  assert.equal(result.job?.kind, 'carousel');
+  assert.equal(sent.photos.length, 4, 'all four pages are uploaded');
+  assert.equal(sent.posts.length, 1, 'as one post');
+});
+
+test('a schedule queued as one image before the fix is sent with every page', async () => {
+  const item = await scheduleItem('Schedule queued', 3);
+  await queue.schedulePublication(admin, item.id, [page.id], inMinutes(5));
+  await db.run("UPDATE social_publish_queue SET kind='image', media_json=?, publish_at=? WHERE content_id=?", [JSON.stringify([{ url: item.creative!.imageUrl }]), inMinutes(-1), item.id]);
+  const sent = countingFacebook();
+  await queue.runDuePublications();
+  assert.equal(sent.photos.length, 3);
+});
+
+test('more pages than the platform takes is refused, never cut to one image', async () => {
+  const item = await scheduleItem('Too many', 11);
+  assert.equal((await queue.publishTargets(item)).find((t) => t.accountId === page.id)?.reason, 'too_many_pages');
+  await assert.rejects(queue.publishNow(admin, item.id, [page.id]), /عدد صفحات/);
+});
+
+test('a publisher adds a platform at publishing time; others cannot, and nothing is removed', async () => {
+  const item = await ws.createContent(admin, { title: 'Add platform', channels: ['whatsapp'], captions: { whatsapp: 'one text' }, creative });
+  await assert.rejects(queue.addPublishingChannels(creator, item.id, ['facebook']));
+  const added = await queue.addPublishingChannels(admin, item.id, ['facebook']);
+  assert.deepEqual(added.channels, ['whatsapp', 'facebook']);
+  facebook();
+  assert.equal((await queue.publishNow(admin, item.id, [page.id]))[0].error, undefined, 'the one caption serves the added platform');
+});

@@ -393,3 +393,6 @@ button.sizes__pick:focus-visible { outline: 2px solid var(--brand); outline-offs
 .content-pages { display: grid; gap: 10px; }
 .content-pages > div { display: grid; gap: 6px; }
 .content-pages > div > small { color: var(--text-muted); font-weight: 600; }
+
+.caps__shared { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--text-muted); }
+.caps__shared > span { display: inline-flex; align-items: center; gap: 6px; }

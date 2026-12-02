@@ -22,7 +22,7 @@ import { carouselPdf } from './carousel-pdf.js';
 import { creatorInfo } from './publish-providers.js';
 import { IdentityConfirmationRequired, publishingServices, hybridConfigured, hybridSummary, connectPublishingService, checkPublishingService, hybridCreator } from './hybrid.js';
 import { runSync } from '../sync.js';
-import { cancelPublication, publishingBoard, publishNow, publishTargets, schedulePreparedPublications, schedulePublication } from './queue.js';
+import { cancelPublication, publishingBoard, publishNow, publishTargets, addPublishingChannels, schedulePreparedPublications, schedulePublication } from './queue.js';
 import { contentQueue } from './store.js';
 import { WorkspaceError } from '../workspace.js';
 import { youtubeAnalytics, youtubeBreakdowns, youtubeDateRange, youtubeInsights, youtubePublishedVideoTotals } from '../connectors/youtube.js';
@@ -66,6 +66,11 @@ export function registerSocialRoutes(app:express.Express) {
   const body=z.object({accountIds:z.array(z.string().min(1).max(200)).min(1).max(20),at:z.iso.datetime().optional(),consent:z.literal(true)}).safeParse(req.body);
   if(!body.success)return res.status(400).json({error:'اختر الحسابات وأكّد النشر.'});
   try{const id=String(req.params.contentId);res.json(body.data.at?{queue:await schedulePublication(req.user!,id,body.data.accountIds,body.data.at)}:{results:await publishNow(req.user!,id,body.data.accountIds)});}catch(e){failed(res,e);}
+ });
+ app.post('/api/publishing/:contentId/channels',async(req,res)=>{
+  const body=z.object({channels:z.array(z.enum(socialProviders as [SocialProvider,...SocialProvider[]])).min(1).max(6)}).safeParse(req.body);
+  if(!body.success)return res.status(400).json({error:'اختر المنصة.'});
+  try{res.json({channels:(await addPublishingChannels(req.user!,String(req.params.contentId),body.data.channels)).channels});}catch(e){failed(res,e);}
  });
  app.post('/api/publishing/:contentId/schedule-format',async(req,res)=>{
   const body=z.object({inputs:z.array(inputSchema).min(1).max(20),at:z.iso.datetime()}).safeParse(req.body);

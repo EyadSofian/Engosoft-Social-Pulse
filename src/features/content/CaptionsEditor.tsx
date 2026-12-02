@@ -85,6 +85,10 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
   const [custom, setCustom] = useState('');
   const [flash, setFlash] = useState(0);
   useEffect(() => { if (!flash) return; const timer = setTimeout(() => setFlash(0), 1400); return () => clearTimeout(timer); }, [flash]);
+  // One caption serves every platform; a box per platform opens only when asked for, or when the texts already differ.
+  const [perPlatform, setPerPlatform] = useState(false);
+  const differ = new Set(channels.map((c) => value[c]?.trim()).filter(Boolean)).size > 1;
+  const single = channels.length > 1 && !perPlatform && !differ;
   const menu = useRef<HTMLDetailsElement>(null);
   const lastDialect = useRef(dialect);
   useEffect(() => { if (!channels.includes(active)) setActive(channels[0]); }, [channels, active]);
@@ -99,18 +103,21 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
   const reports = useMemo(() => Object.fromEntries(channels.map((c) => [c, analyzeCaption(c, value[c] ?? '')])) as Record<Channel, CaptionReport>, [channels, value]);
   const duplicates = useMemo(() => duplicatedChannels(value, channels), [value, channels]);
   if (!channels.length || !active) return null;
-  const text = value[active] ?? '';
-  const report = reports[active];
+  const text = (single ? channels.map((c) => value[c] ?? '').find((v) => v.trim()) : undefined) ?? value[active] ?? '';
+  /** The change to `active`, for every platform while there is one caption. */
+  const spread = (next: string): Captions => (single ? Object.fromEntries(channels.map((c) => [c, next])) : { [active]: next });
+  const report = single ? analyzeCaption(active, text) : reports[active];
   const spec = specOf(active);
   const anyText = channels.some((c) => (value[c] ?? '').trim());
   /** The platform whose caption an empty box goes out with (one caption serves every platform). */
-  const shared = text.trim() ? undefined : channels.find((c) => c !== active && (value[c] ?? '').trim());
+  const shared = single || text.trim() ? undefined : channels.find((c) => c !== active && (value[c] ?? '').trim());
   // Every change from the AI or a suggestion can be undone and briefly lights up the box.
   const apply = (patch: Captions, label: string) => { setUndo({ label, before: value }); onChange({ ...value, ...patch }); setFlash(Date.now()); };
 
   const issues = [
     ...(warnings[active] ?? []).map((w, i) => ({ id: `f${i}`, level: 'error' as const, text: w })),
-    ...(duplicates.includes(active) ? [{ id: 'dup', level: 'warn' as const, text: t('Same text as another platform — adapt it.', 'نفس نص منصة أخرى — كيّفه لهذه المنصة.') }] : []),
+    ...(single ? channels.filter((c) => c !== active && analyzeCaption(c, text).size === 'over').map((c) => ({ id: `over-${c}`, level: 'warn' as const, text: t(`Too long for ${channelName[c]}: write a shorter text for it.`, `طويل على ${channelName[c]}: اكتب لها نص أقصر.`) })) : []),
+    ...(!single && duplicates.includes(active) ? [{ id: 'dup', level: 'warn' as const, text: t('Same text as another platform — adapt it.', 'نفس نص منصة أخرى — كيّفه لهذه المنصة.') }] : []),
     ...report.issues.filter((i) => i.id !== 'empty').map((i) => ({ id: i.id, level: i.level, text: t(i.text.en, i.text.ar) })),
   ];
   const fixable = issues.some((i) => i.level !== 'tip');
@@ -125,7 +132,7 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
       ? api<{ captions: Captions; warnings: Record<string, string[]> }>(`/api/content/${ai.contentId}/captions/ai`, { body: { channels: targets, dialect } })
       : api<{ captions: Captions; warnings: Record<string, string[]> }>('/api/ai/captions', { body: { facts: ai.facts, channels: targets, dialect } }));
     if (!result) return;
-    apply(result.captions, targets.length > 1 ? t('Wrote every platform', 'كتبت النص لكل المنصات') : t(`Rewrote ${channelName[targets[0]]}`, `أعدت كتابة ${channelName[targets[0]]}`));
+    apply(single ? spread(result.captions[targets[0]] ?? '') : result.captions, targets.length > 1 ? t('Wrote every platform', 'كتبت النص لكل المنصات') : t(`Rewrote ${channelName[targets[0]]}`, `أعدت كتابة ${channelName[targets[0]]}`));
     setWarnings((current) => ({ ...current, ...Object.fromEntries(targets.map((c) => [c, result.warnings?.[c] ?? []])) }));
   };
   const aiRefine = async (intent?: (typeof INTENTS)[number]['id'] | 'fix', words?: string, named?: string) => {
@@ -137,7 +144,7 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
       ? api<{ captions: Captions; warnings: Record<string, string[]> }>(`/api/content/${ai.contentId}/captions/ai`, { body: { dialect, refine: { channel: active, text, ...body } } })
       : api<{ text: string; warnings: string[] }>('/api/ai/captions/refine', { body: { channel: active, text, facts: ai.facts, dialect, ...body } }).then((r) => ({ captions: { [active]: r.text } as Captions, warnings: { [active]: r.warnings } })));
     if (!result) return;
-    apply(result.captions, label);
+    apply(single ? spread(result.captions[active] ?? text) : result.captions, label);
     setWarnings((current) => ({ ...current, [active]: result.warnings?.[active] ?? [] }));
     setCustom('');
   };
@@ -170,7 +177,9 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
 
   return (
     <div className="caps" data-readonly={readOnly || undefined} aria-busy={Boolean(busy) || undefined}>
-      {channels.length > 1 && (
+      {single && <div className="caps__shared"><span>{t('One caption for every platform', 'كابشن واحد لكل المنصات')} {channels.map((c) => <ChannelIcon key={c} channel={c} size={14} />)}</span>
+        {!readOnly && <button type="button" className="ui-link" onClick={() => setPerPlatform(true)}>{t('Different text for a platform', 'نص مختلف لمنصة')}</button>}</div>}
+      {channels.length > 1 && !single && (
         <div className="caps__tabs" role="tablist" aria-label={t('Platforms', 'المنصات')}>
           {channels.map((c) => (
             <button key={c} type="button" role="tab" aria-selected={active === c} data-state={reports[c].state} onClick={() => { setActive(c); setShowIssues(false); }}>
@@ -183,9 +192,9 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
       {busy === 'convert' && <p className="caps__converting" role="status"><span className="ui-btn__spinner" /> {t(`Converting the caption to ${dialect ? DIALECT_NAME[dialect].en : ''}…`, `بنحوّل النص إلى ${dialect ? DIALECT_NAME[dialect].ar : ''}…`)}</p>}
       <div className="caps__box" data-flash={flash ? true : undefined} key={flash ? `f${flash}` : 'box'}>
         <textarea className="caps__text" dir="auto" rows={active === 'snapchat' || active === 'tiktok' ? 3 : 7} value={text} readOnly={readOnly}
-          aria-label={t(`${channelName[active]} caption`, `نص ${channelName[active]}`)}
+          aria-label={single ? t('Caption for every platform', 'النص لكل المنصات') : t(`${channelName[active]} caption`, `نص ${channelName[active]}`)}
           placeholder={readOnly ? '' : shared ? t(`Empty: ${channelName[active]} uses the ${channelName[shared]} caption. Write here only to change it for ${channelName[active]}.`, `فاضي: ${channelName[active]} هياخد نفس نص ${channelName[shared]}. اكتب هنا بس لو عايز نص مختلف لـ ${channelName[active]}.`) : t('Write one caption; it goes to every platform you chose. Or press “Write with AI”.', 'اكتب نص واحد وهيتنشر على كل المنصات اللي اخترتها، أو اضغط «اكتب بالذكاء».')}
-          onChange={(e) => { onChange({ ...value, [active]: e.target.value }); if (undo) setUndo(null); }} />
+          onChange={(e) => { onChange({ ...value, ...spread(e.target.value) }); if (undo) setUndo(null); }} />
         <div className="caps__status">
           <span className="u-tnum" data-over={report.size === 'over' || report.size === 'long' || undefined}>{t(`${report.length} chars`, `${report.length} حرف`)}</span>
           <span className="u-tnum" data-over={report.hashtags > spec.hashtags.max || undefined}>#{report.hashtags}/{spec.hashtags.max}</span>
@@ -197,14 +206,14 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
 
       <div className="caps__bar">
         {!readOnly && ai && <Button size="sm" variant="primary" icon={<Sparkles size={14} />} busy={busy === 'all' || busy === `write:${active}`} disabled={Boolean(busy)}
-          onClick={() => void aiWrite(channels)}>{anyText ? t('Rewrite with AI', 'أعد الكتابة بالذكاء') : t('Write with AI', 'اكتب بالذكاء')}</Button>}
+          onClick={() => void aiWrite(single ? [active] : channels)}>{anyText ? t('Rewrite with AI', 'أعد الكتابة بالذكاء') : t('Write with AI', 'اكتب بالذكاء')}</Button>}
         {!readOnly && ai && text.trim() && fixable && <Button size="sm" variant="subtle" icon={<Wand2 size={14} />} busy={busy === 'refine:fix'} disabled={Boolean(busy)} onClick={() => void aiRefine('fix')}>{t('Fix issues', 'أصلح الملاحظات')}</Button>}
         {!readOnly && ai && text.trim() && (
           <details className="caps__menu" ref={menu}>
             <summary className="ui-btn ui-btn--secondary ui-btn--sm">{busy.startsWith('refine:') && busy !== 'refine:fix' ? <span className="ui-btn__spinner" /> : <Wand2 size={14} />}<span className="ui-btn__label">{t('Improve', 'حسّن')}</span><ChevronDown size={13} /></summary>
             <div className="caps__menu-list" role="menu">
               {INTENTS.map((intent) => <button key={intent.id} type="button" role="menuitem" disabled={Boolean(busy)} onClick={() => void aiRefine(intent.id)}>{t(intent.en, intent.ar)}</button>)}
-              {channels.length > 1 && <button type="button" role="menuitem" disabled={Boolean(busy)} onClick={() => { if (menu.current) menu.current.open = false; void aiWrite([active]); }}>{t(`Rewrite ${channelName[active]} only`, `أعد كتابة ${channelName[active]} فقط`)}</button>}
+              {channels.length > 1 && !single && <button type="button" role="menuitem" disabled={Boolean(busy)} onClick={() => { if (menu.current) menu.current.open = false; void aiWrite([active]); }}>{t(`Rewrite ${channelName[active]} only`, `أعد كتابة ${channelName[active]} فقط`)}</button>}
               <form className="caps__custom" onSubmit={(e) => { e.preventDefault(); if (custom.trim().length >= 3) void aiRefine(undefined, custom.trim()); }}>
                 <input dir="auto" value={custom} maxLength={400} disabled={Boolean(busy)} onChange={(e) => setCustom(e.target.value)} placeholder={t('Or say what to change…', 'أو اكتب طلبك… مثلًا: اذكر إن الدورة أونلاين')} aria-label={t('Ask for a change', 'اطلب تعديلًا')} />
                 <Button type="submit" size="sm" variant="primary" disabled={custom.trim().length < 3 || Boolean(busy)}>{t('Apply', 'نفّذ')}</Button>
@@ -219,13 +228,13 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
 
       {assist?.({
         channel: active, text, editable: Boolean(!readOnly && ai), busy: Boolean(busy),
-        useOpening: (line) => { const lines = text.split('\n'); apply({ [active]: text.trim() ? [line, ...lines.slice(1)].join('\n') : line }, t('Replaced the opening line', 'استبدلت الافتتاحية')); },
+        useOpening: (line) => { const lines = text.split('\n'); apply(spread(text.trim() ? [line, ...lines.slice(1)].join('\n') : line), t('Replaced the opening line', 'استبدلت الافتتاحية')); },
         hasTag: (tag) => tagPattern(tag).test(text),
         toggleTag: (tag) => {
-          if (tagPattern(tag).test(text)) { onChange({ ...value, [active]: text.replace(tagPattern(tag), '$1').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').trim() }); return; }
+          if (tagPattern(tag).test(text)) { onChange({ ...value, ...spread(text.replace(tagPattern(tag), '$1').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '').trim()) }); return; }
           const lines = text.trimEnd().split('\n');
           const last = lines[lines.length - 1] ?? '';
-          onChange({ ...value, [active]: /^\s*#/.test(last) ? [...lines.slice(0, -1), `${last} ${tag}`].join('\n') : `${text.trimEnd()}${text.trim() ? '\n' : ''}${tag}` });
+          onChange({ ...value, ...spread(/^\s*#/.test(last) ? [...lines.slice(0, -1), `${last} ${tag}`].join('\n') : `${text.trimEnd()}${text.trim() ? '\n' : ''}${tag}`) });
         },
         ask: (request, label) => void aiRefine(undefined, request, label),
       })}

@@ -1,4 +1,4 @@
-import { creativeImageUrls, imageForChannel, storyForChannel } from '../../domain/output-presets';
+import { carouselPages, creativeImageUrls, imageForChannel, storyForChannel } from '../../domain/output-presets';
 import { useEffect, useMemo, useState } from 'react';
 import { DateTime } from 'luxon';
 import { CalendarClock, Check, Film, CircleAlert, Clock, Copy, Download, ExternalLink, Hand, Loader2, RotateCcw, Send, Zap } from 'lucide-react';
@@ -7,7 +7,7 @@ import { ChannelIcon } from '../../components/data-display/ChannelIcon';
 import { useToast } from '../../components/feedback/Toast';
 import { Dialog } from '../../components/overlay/Overlay';
 import { Button } from '../../components/ui/Button';
-import { CAROUSEL_LIMITS, supportsStory, type CalendarPlatform } from '../../domain/calendar-post';
+import { CALENDAR_PLATFORMS, CAROUSEL_LIMITS, supportsStory, type CalendarPlatform } from '../../domain/calendar-post';
 import { suggestedSlots } from '../../domain/content-voice';
 import { tiktokPhotoTitle } from '../../domain/tiktok-publishing';
 import { captionFor } from '../../domain/platform-content';
@@ -47,6 +47,10 @@ const OPEN_URL: Partial<Record<Channel, (caption: string) => string>> = {
   x: (caption) => `https://x.com/intent/post?text=${encodeURIComponent(caption)}`,
   whatsapp: (caption) => `https://wa.me/?text=${encodeURIComponent(caption)}`,
 };
+
+/** Connected accounts that can publish a carousel, on the platforms `own` accepts. */
+const carouselAccounts = (providers: ProviderConnection[], own: (provider: Channel) => boolean) => providers.flatMap((p) => p.accounts)
+  .filter((a) => a.status === 'connected' && own(a.provider) && CAROUSEL_LIMITS[a.provider as CalendarPlatform] && a.capabilities.publish_carousel === 'available').map((a) => a.id);
 
 /**
  * One place to send an approved post everywhere it is meant for: a preview per platform, every account in one
@@ -89,6 +93,14 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
     await api(`/api/content/${item.id}`, { method: 'PATCH', body: { captions } });
   };
 
+  /** A post of several pages (a course schedule): it goes out as a carousel with all of them, never one page alone. */
+  const pages = useMemo(() => carouselPages(item.creative), [item.creative]);
+  /** Platforms added here join the post before it is sent. */
+  const saveChannels = async (list: Destination[]) => {
+    const added = [...new Set(list.map((d) => d.provider))].filter((c) => !item.channels.includes(c));
+    if (added.length) await api(`/api/publishing/${item.id}/channels`, { body: { channels: added } });
+  };
+
   const load = async () => {
     const [board, social, connections] = await Promise.all([
       api<{ targets: PublishTarget[]; queue: QueueRow[]; jobs: JobRow[]; manual: ManualPublication[] }>(`/api/publishing/${item.id}`),
@@ -96,7 +108,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       mayPublish ? api<{ providers: ProviderConnection[] }>('/api/social/connections').catch(() => ({ providers: [] as ProviderConnection[] })) : Promise.resolve({ providers: [] as ProviderConnection[] }),
     ]);
     setTargets(board.targets); setJobs(board.jobs); setManual(board.manual ?? []); setMedia(social.media); setProviders(connections.providers);
-    return { ...board, media: social.media };
+    return { ...board, media: social.media, providers: connections.providers };
   };
   useEffect(() => {
     if (!open) return;
@@ -114,18 +126,24 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       } else if (queuedFormat === 'story') {
         setFormat('story');
         setStory(waitingRows[0].media?.[0]?.url ?? '');
+      } else if (pages.length) {
+        setFormat('carousel');
+        setSlides(pages);
       } else {
         setSlides(board.media.filter(m => m.type === 'image' && !m.role).map(m => m.url).slice(0, 35));
       }
       setWaiting(queued);
-      setSelected(new Set(queued.length ? queued : board.targets.filter((target) => target.ready).map((target) => target.accountId)));
+      const own = (provider: Channel) => item.channels.includes(provider);
+      const ready = pages.length ? carouselAccounts(board.providers, own) : board.targets.filter((target) => target.ready && own(target.provider)).map((target) => target.accountId);
+      setSelected(new Set(queued.length ? queued : ready));
       // Nothing can go out now: start on choosing a time, which works with or without accounts.
-      if (!board.targets.some((target) => target.ready)) setWhen('later');
+      if (!ready.length) setWhen('later');
     }).catch((reason: unknown) => setError(errorMessage(reason, t('Could not load the accounts.', 'تعذّر تحميل الحسابات.'))));
   }, [open, item.id]);
 
   const video = [...media].reverse().find((m) => m.type === 'video');
   const photos = [...new Set([
+    ...pages,
     ...media.filter(m => m.type === 'image' && !m.role).map(m => m.url),
     ...creativeImageUrls(item.creative),
   ])];
@@ -134,13 +152,15 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       const url = storyForChannel(channel, item.creative);
       return url ? [[url, { url, type: 'image' }] as const] : [];
     }),
+    ...(item.creative?.pages?.story ?? []).map(url => [url, { url, type: 'image' }] as const),
     ...media.filter(m => !m.role && m.width && m.height && m.width * 16 === m.height * 9).map(m => [m.url, m] as const),
   ]).values()];
   const storyUrl = storyOptions.find(m => m.url === story)?.url ?? storyOptions[0]?.url;
   const destinations = useMemo<Destination[]>(() => {
     if (format !== 'post') {
-      return providers.flatMap(p => p.accounts).filter(a => a.status !== 'disconnected' && item.channels.includes(a.provider)
-        && (format === 'story' ? supportsStory(a.provider) : CAROUSEL_LIMITS[a.provider])).map((a): Destination => {
+      return providers.flatMap(p => p.accounts).filter(a => a.status !== 'disconnected').map((a): Destination => {
+        if (!(format === 'story' ? supportsStory(a.provider) : CAROUSEL_LIMITS[a.provider])) return { accountId: a.id, provider: a.provider, name: a.name, kind: null, media: [], options: false,
+          blocked: format === 'story' ? t('This platform has no Stories here.', 'المنصة دي مفيهاش ستوري من هنا.') : t('This platform does not take photo carousels.', 'المنصة دي مبتقبلش كاروسيل صور.') };
         const kind = format === 'story' ? 'story' : a.provider === 'linkedin' ? 'document' : 'carousel';
         const capability = kind === 'story' ? 'publish_story' : 'publish_carousel';
         const enabled = a.provider === 'tiktok' && choices[a.id]?.ai ? 'upload_draft' : capability;
@@ -152,10 +172,10 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       });
     }
     const auto = (targets ?? []).filter((target) => !OPTION_PROVIDERS.includes(target.provider)).map((target): Destination => ({
-      accountId: target.accountId, provider: target.provider, name: target.name, options: false, kind: null, media: [], reconnect: !target.ready && target.reason !== 'no_media',
-      blocked: target.ready ? '' : target.reason === 'authorization' ? t('Needs reconnecting with publishing permission.', 'محتاج إعادة ربط بصلاحية النشر.') : target.reason === 'no_media' ? t('Add an image or video to the post first.', 'أضف صورة أو فيديو للمنشور الأول.') : t('The last check of this account failed. Review it in Connections.', 'آخر فحص للحساب ده فشل. راجعه من ربط المنصات.'),
+      accountId: target.accountId, provider: target.provider, name: target.name, options: false, kind: null, media: [], reconnect: !target.ready && !['no_media', 'too_many_pages'].includes(target.reason ?? ''),
+      blocked: target.ready ? '' : target.reason === 'authorization' ? t('Needs reconnecting with publishing permission.', 'محتاج إعادة ربط بصلاحية النشر.') : target.reason === 'too_many_pages' ? t('The post has more pages than this platform allows in a carousel.', 'عدد صفحات المنشور أكبر من المسموح في كاروسيل المنصة دي.') : target.reason === 'no_media' ? t('Add an image or video to the post first.', 'أضف صورة أو فيديو للمنشور الأول.') : t('The last check of this account failed. Review it in Connections.', 'آخر فحص للحساب ده فشل. راجعه من ربط المنصات.'),
     }));
-    const withOptions = providers.flatMap((p) => p.accounts).filter((a) => a.status !== 'disconnected' && OPTION_PROVIDERS.includes(a.provider) && item.channels.includes(a.provider)).map((a): Destination => {
+    const withOptions = providers.flatMap((p) => p.accounts).filter((a) => a.status !== 'disconnected' && OPTION_PROVIDERS.includes(a.provider)).map((a): Destination => {
       const image = imageForChannel(a.provider, item.creative);
       const kind = video ? 'video' : image && a.provider !== 'youtube' ? 'image' : null;
       const photoDraft = a.provider === 'tiktok' && kind === 'image' && choices[a.id]?.ai;
@@ -168,7 +188,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       return { accountId: a.id, provider: a.provider, name: a.name, options: true, kind, media: kind === 'video' ? [{ url: video!.url }] : kind === 'image' ? [{ url: image! }] : [], blocked, reconnect: a.status !== 'connected' || (Boolean(kind) && availability !== 'available' && availability !== 'approval_required') };
     });
     return [...auto, ...withOptions];
-  }, [targets, providers, video, item.creative, choices, item.channels, format, slides, orders, storyUrl, t]);
+  }, [targets, providers, video, item.creative, choices, format, slides, orders, storyUrl, t]);
 
   const choiceOf = (id: string) => choices[id] ?? NO_CHOICES;
   const setChoice = (id: string, patch: Partial<Choices>) => setChoices((current) => ({ ...current, [id]: { ...(current[id] ?? NO_CHOICES), ...patch } }));
@@ -256,6 +276,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       try {
         await saveCaptions();
         if (!later || Date.parse(later) < Date.now()) throw new Error(t('Choose a time in the future.', 'اختر موعدًا في المستقبل.'));
+        await saveChannels(sendable);
         if (sendable.length && format !== 'post') await api(`/api/publishing/${item.id}/schedule-format`, { body: { inputs: sendable.map(d => payload(d)), at: later } });
         else if (sendable.length) await api(`/api/publishing/${item.id}`, { body: { accountIds: sendable.map((d) => d.accountId), at: later, consent: true } });
         else {
@@ -269,8 +290,8 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       return;
     }
     setPhase('sending');
-    try { await saveCaptions(); }
-    catch (reason) { setError(errorMessage(reason, t('Could not save the caption.', 'تعذّر حفظ النص.'))); setPhase('compose'); return; }
+    try { await saveCaptions(); await saveChannels(sendable); }
+    catch (reason) { setError(errorMessage(reason, t('Could not save the post before publishing.', 'تعذّر حفظ المنشور قبل النشر.'))); setPhase('compose'); return; }
     await send(sendable);
     setPhase('done');
     onDone();
@@ -294,7 +315,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
 
   const accountNames = Object.fromEntries([...chosen, ...destinations].reverse().map((d) => [d.provider, d.name])) as Partial<Record<Channel, string>>;
   const manualChannels = item.channels.filter((c) => MANUAL.includes(c) && (c!=='linkedin'||!destinations.some(d=>d.provider==='linkedin')));
-  const missingPlatforms = item.channels.filter((c) => !MANUAL.includes(c) && !destinations.some((d) => d.provider === c));
+  const missingPlatforms = [...new Set<Channel>([...CALENDAR_PLATFORMS, ...item.channels])].filter((c) => (c === 'linkedin' ? !item.channels.includes(c) || format !== 'post' : !MANUAL.includes(c)) && !destinations.some((d) => d.provider === c));
   const count = sendable.length;
   const action = when === 'now'
     ? t(`Publish now to ${count} account${count === 1 ? '' : 's'}`, `انشر الآن على ${count === 1 ? 'حساب واحد' : count === 2 ? 'حسابين' : `${count} حسابات`}`)
@@ -325,12 +346,12 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
                 <select className="ui-input" value={format} onChange={event => {
                   const next = event.target.value as Format;
                   setFormat(next);
-                  setSelected(new Set(next === 'post' ? targets.filter(target => target.ready).map(target => target.accountId)
+                  setSelected(new Set(next === 'post' ? targets.filter(target => target.ready && item.channels.includes(target.provider)).map(target => target.accountId)
                     : providers.flatMap(p => p.accounts).filter(a => a.status === 'connected' && item.channels.includes(a.provider)
                       && a.capabilities[next === 'story' ? 'publish_story' : 'publish_carousel'] === 'available').map(a => a.id)));
                 }}>
-                  <option value="post">{t('Feed post', 'منشور عادي')}</option>
-                  <option value="carousel">{t('Photo carousel', 'كاروسيل صور')}</option>
+                  {!pages.length && <option value="post">{t('Feed post', 'منشور عادي')}</option>}
+                  <option value="carousel">{pages.length ? t(`Photo carousel · all ${pages.length} pages`, `كاروسيل صور · كل الصفحات (${pages.length})`) : t('Photo carousel', 'كاروسيل صور')}</option>
                   <option value="story">{t('Story · 9:16', 'ستوري · 9:16')}</option>
                 </select>
               </label>
@@ -347,7 +368,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
                   }}><img src={url} alt="" />{slides.includes(url) && <i>{slides.indexOf(url) + 1}</i>}</button>)}</div>
                   : <Link to={`/content/${item.id}`} onClick={onClose}>{t('Add photos under Post files', 'أضف الصور من ملفات المنشور')}</Link>}
                 <CarouselTray files={photos.map(url => ({ id: url, url, type: 'image' }))} ids={slides} orders={orders}
-                  platforms={item.channels.filter((c): c is CalendarPlatform => c in CAROUSEL_LIMITS)} carousel onChange={setSlides} onOrders={setOrders} />
+                  platforms={CALENDAR_PLATFORMS.filter((c) => c in CAROUSEL_LIMITS && (item.channels.includes(c) || chosen.some((d) => d.provider === c)))} carousel onChange={setSlides} onOrders={setOrders} />
                 <p className="u-xs u-muted">{t('LinkedIn publishes the selected slides as one PDF document.', 'LinkedIn بينشر الشرائح المختارة في ملف PDF واحد.')}</p>
                 <CarouselPdfButton contentId={item.id} urls={orders.linkedin ?? slides} />
               </div>}
@@ -366,6 +387,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
             </section>}
             <section className="composer__section">
               <h3>{t('Where', 'فين')}</h3>
+              <p className="u-xs u-muted">{t('Choose any connected account, even on a platform the post was not made for.', 'اختار أي حساب مربوط، حتى لو المنصة مش من منصات المنشور الأصلية.')}</p>
               <ul className="composer-accounts">
                 {destinations.map((d) => {
                   const on = selected.has(d.accountId) && !d.blocked;
@@ -381,7 +403,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
                     {held && <p className="composer-account__note"><Clock size={13} /> {t('Publish it from here at the time: TikTok and YouTube ask for their choices when posting.', 'تنشره من هنا في الموعد: تيك توك ويوتيوب بيطلبوا اختياراتهم وقت النشر.')}</p>}
                   </li>;
                 })}
-                {missingPlatforms.filter(c => format === 'post' || (format === 'story' ? supportsStory(c) : c in CAROUSEL_LIMITS)).map((c) => <li key={c} data-blocked>
+                {missingPlatforms.map((c) => <li key={c} data-blocked>
                   <span className="composer-account"><input type="checkbox" disabled /><ChannelIcon channel={c} size={18} /><span className="composer-account__name"><b>{platformOf(c).name}</b><small>{t('No connected account.', 'مفيش حساب مربوط.')} {can('connections.manage') && <Link to="/connections">{t('Connect', 'اربطه')}</Link>}</small></span></span>
                 </li>)}
               </ul>
@@ -437,7 +459,7 @@ function AccountChoices({ destination: d, choices: c, creator, onChange }: { des
   </div>;
   if (creator === 'error') return <p className="composer-account__note" data-warn><CircleAlert size={13} /> {t('TikTok did not return the account settings. Close and try again in a moment.', 'تيك توك ما رجّعش إعدادات الحساب. اقفل وجرّب كمان شوية.')}</p>;
   if (!creator) return <p className="composer-account__note"><Loader2 size={13} className="creative-job__spin" /> {t('Reading the TikTok account settings…', 'بنقرا إعدادات حساب تيك توك…')}</p>;
-  const photo = d.kind === 'image';
+  const photo = d.kind === 'image' || d.kind === 'carousel';
   return <div className="composer-choices">
     <p className="composer-choices__who">{t('Posting as', 'هيتنشر باسم')} <b dir="auto">{creator.creator_nickname || d.name}</b>{creator.creator_username && <small dir="ltr"> @{creator.creator_username}</small>}</p>
     <label className="ui-field"><span className="ui-field__label">{t('Who can see it', 'مين يشوفه')}</span><select className="ui-input" value={c.privacy} onChange={(e) => onChange({ privacy: e.target.value })}><option value="">{t('Choose…', 'اختار…')}</option>{(creator.privacy_level_options ?? []).map((p) => <option key={p} value={p}>{PRIVACY[p] ? t(...PRIVACY[p]) : p}</option>)}</select></label>

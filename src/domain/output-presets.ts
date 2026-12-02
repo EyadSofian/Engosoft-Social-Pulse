@@ -321,6 +321,15 @@ export function storyForChannel(channel: Channel, creative?: CreativeImages | nu
   return id ? creative?.sizes?.[id] || creative?.storyUrl || creative?.pages?.story?.[0] : undefined;
 }
 
+/**
+ * The slides of a post made of several pages (a course schedule), in order: the 4:5 pages, else the square ones.
+ * Empty when the post is a single image. Such a post goes out as a carousel with every page, never one page alone.
+ */
+export function carouselPages(creative?: CreativeImages | null): string[] {
+  const pages = [creative?.pages?.feed, creative?.pages?.square].find((list) => list?.length) ?? [];
+  return pages.length > 1 ? [...new Set(pages)] : [];
+}
+
 /** Every finished image on a post, once each: what may be published or picked for a carousel. */
 export const creativeImageUrls = (creative?: CreativeImages | null): string[] =>
   creative ? [...new Set([creative.imageUrl, creative.storyUrl, creative.landscapeUrl, creative.youtubeUrl, creative.reelCover?.url, ...Object.values(creative.reelCovers ?? {}).map((cover) => cover.url), ...Object.values(creative.sizes ?? {}), ...Object.values(creative.pages ?? {}).flat()].filter((url): url is string => Boolean(url)))] : [];

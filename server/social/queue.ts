@@ -8,10 +8,10 @@ import { randomUUID } from 'node:crypto';
 import { captionFor } from '../../src/domain/platform-content.js';
 import { db } from '../db.js';
 import { getUser, userCan, type AuthUser } from '../auth.js';
-import { approveForPublishing, canSee, getContent, transition, WorkspaceError, type StoredContent } from '../workspace.js';
+import { addChannels, approveForPublishing, canSee, getContent, transition, WorkspaceError, type StoredContent } from '../workspace.js';
 import { capabilities } from './capabilities.js';
 import { contentMedia } from './media.js';
-import { imageForChannel } from '../../src/domain/output-presets.js';
+import { carouselPages, imageForChannel } from '../../src/domain/output-presets.js';
 import { publish, recentJobs } from './publishing.js';
 import { contentQueue, getAccount, listAccounts, toQueued, type QueuedPublication } from './store.js';
 import type { PublishJob, SocialAccount, SocialProvider } from './types.js';
@@ -21,6 +21,7 @@ import { resolveMedia, validateMedia } from './media.js';
 import { requiredCapability } from './capabilities.js';
 import { hybridConfigured, hybridRoutes, validateHybrid } from './hybrid.js';
 import type { PublishInput } from './types.js';
+import { CAROUSEL_LIMITS } from '../../src/domain/calendar-post.js';
 import { reelCoverFor } from '../../src/domain/reel-covers.js';
 
 /** Platforms whose publishing needs no extra per-post choices. */
@@ -43,7 +44,12 @@ async function plan(item: StoredContent, account: SocialAccount): Promise<Omit<P
   const variant = account.provider === 'instagram' && original
     ? (await contentMedia(item.id, true)).find(m => m.variantFor === 'instagram' && m.sourceAssetId === original.id) : undefined;
   const image = variant?.url || originalImage;
-  const choice = video ? { kind: 'video' as const, media: [{ url: video.url }] }
+  // A post of several pages (a course schedule) always goes out whole, as a carousel.
+  const pages = video ? [] : carouselPages(item.creative);
+  const limits = CAROUSEL_LIMITS[account.provider];
+  if (pages.length && (!limits || pages.length > limits[1])) return no('too_many_pages');
+  const choice = pages.length ? { kind: account.provider === 'linkedin' ? 'document' as const : 'carousel' as const, media: pages.map((url) => ({ url })) }
+    : video ? { kind: 'video' as const, media: [{ url: video.url }] }
     : image ? { kind: 'image' as const, media: [{ url: image }] }
     : ['facebook','linkedin'].includes(account.provider) && captionFor(item.captions, item.channels, account.provider).trim() ? { kind: 'text' as const, media: [] }
     : null;
@@ -52,9 +58,9 @@ async function plan(item: StoredContent, account: SocialAccount): Promise<Omit<P
   return { ready: true, reason: null, ...choice };
 }
 
-/** Connected accounts for the post's platforms, with whether each can publish it from here. */
+/** Every linked account, with whether it can publish this post from here: the publisher may add a platform the post was not made for. */
 export async function publishTargets(item: StoredContent): Promise<PublishTarget[]> {
-  const accounts = (await listAccounts()).filter((a) => a.status !== 'disconnected' && item.channels.includes(a.provider));
+  const accounts = (await listAccounts()).filter((a) => a.status !== 'disconnected');
   return Promise.all(accounts.map(async (a) => {
     const { media: _media, ...result } = await plan(item, a);
     return { accountId: a.id, provider: a.provider, name: a.name, ...result };
@@ -68,6 +74,7 @@ async function readyTargets(item: StoredContent, accountIds: string[]) {
     const account = await getAccount(id);
     if (!account || !item.channels.includes(account.provider)) throw new WorkspaceError(400, 'الحساب غير مربوط أو ليس من منصات هذا المنشور.');
     const result = await plan(item, account);
+    if (result.reason === 'too_many_pages') throw new WorkspaceError(409, `عدد صفحات المنشور أكبر من المسموح في كاروسيل ${account.name}.`);
     if (!result.ready) throw new WorkspaceError(409, `لا يمكن النشر على ${account.name} من هنا الآن.`);
     targets.push({ account, ...result });
   }
@@ -122,6 +129,15 @@ export async function schedulePublication(user: AuthUser, contentId: string, acc
   return contentQueue(contentId);
 }
 
+/** Adds platforms to a post at publishing time (never removes any), so the publisher can send it to any linked account. */
+export async function addPublishingChannels(user: AuthUser, contentId: string, channels: SocialProvider[]) {
+  if (!userCan(user, 'content.publish')) throw new WorkspaceError(403, 'لا تملك صلاحية النشر.');
+  const item = await getContent(contentId);
+  if (!item || !canSee(user, item)) throw new WorkspaceError(404, 'المحتوى غير موجود.');
+  if (!['approved', 'scheduled', 'published', ...PRE_APPROVAL].includes(item.status)) throw new WorkspaceError(409, 'المنشور ده ملغي أو مؤرشف؛ رجّعه الأول.');
+  return addChannels(user, item, channels);
+}
+
 /** Stops the automatic publication; the post stays on the calendar for manual publishing. */
 export async function cancelPublication(user: AuthUser, contentId: string) {
   if (!userCan(user, 'content.schedule')) throw new WorkspaceError(403, 'لا تملك صلاحية تعديل الجدولة.');
@@ -154,7 +170,15 @@ export async function runDuePublications(now = new Date()): Promise<number> {
     // Published counts too: one account going live first (or the sync finding it) must not cancel the others.
     if (!item || !['scheduled', 'published'].includes(item.status)) { await finish('failed', 'The post is no longer scheduled.'); continue; }
     try {
-      const job = await publish(user, { ...row.options, contentId: row.contentId, accountId: row.accountId, kind: row.kind, media: row.media as never, mode: 'direct', consent: true });
+      // A several-page post queued as one image (before carousels were automatic) still goes out with every page.
+      let { kind, media } = row;
+      if (kind === 'image' && !row.sourceId && carouselPages(item.creative).length) {
+        const account = await getAccount(row.accountId);
+        const whole = account && await plan(item, account);
+        if (!whole?.ready || !whole.kind) { await finish('failed', 'The post has several pages and this account cannot publish them as a carousel. Publish it from the post page.'); continue; }
+        ({ kind, media } = { kind: whole.kind, media: whole.media });
+      }
+      const job = await publish(user, { ...row.options, contentId: row.contentId, accountId: row.accountId, kind, media: media as never, mode: 'direct', consent: true });
       await finish(job.state === 'failed' ? 'failed' : 'sent', job.state === 'failed' ? job.error ?? 'The platform refused the post.' : null, job.id);
       sent++;
     } catch (error) {

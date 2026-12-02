@@ -3,6 +3,7 @@ import { CalendarRange, Download, FileSpreadsheet, Plus, RefreshCw, Send, Trash2
 import { Button } from '../../components/ui/Button';
 import { ChannelIcon } from '../../components/data-display/ChannelIcon';
 import { useI18n } from '../../i18n/I18nProvider';
+import { channelName } from '../../i18n/labels';
 import { api, errorMessage, request } from '../../lib/api';
 import { useRouter } from '../../app/router/router';
 import { takePostPlan } from '../content/postPlan';
@@ -20,7 +21,9 @@ const FORMATS: { value: Format; en: string; ar: string; size: string; platforms:
   { value: 'square', en: 'Square 1:1', ar: 'مربع 1:1', size: '1080×1080', platforms: 'Facebook · Instagram' },
   { value: 'story', en: 'Story 9:16', ar: 'ستوري 9:16', size: '1080×1920', platforms: 'Stories · WhatsApp' },
 ];
-const CHANNELS = ['facebook', 'instagram'] as const;
+/** Platforms that publish the pages as a carousel (LinkedIn as a PDF). */
+const CHANNELS = ['facebook', 'instagram', 'linkedin', 'tiktok'] as const;
+type ScheduleChannel = (typeof CHANNELS)[number];
 const DEFAULT_TITLE = 'جدول مواعيد دوراتنا خلال';
 const nextMonth = () => { const d = new Date(); d.setMonth(d.getMonth() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const blank = (): ScheduleRow => ({ course: '', date: '', time: '19:00', mode: 'online', city: '' });
@@ -42,6 +45,7 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
   /** The photo cover with the month as page 1 (on by default, as in the designers' set). */
   const [cover, setCover] = useState(true);
   const [month, setMonth] = useState(nextMonth);
+  const [channels, setChannels] = useState<ScheduleChannel[]>(['facebook', 'instagram']);
   const [pages, setPages] = useState<Pages | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
   const [error, setError] = useState('');
@@ -103,7 +107,7 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
     if (pages.story?.[0]) Object.assign(sizes, { 'facebook-story': pages.story[0], 'instagram-story': pages.story[0] });
     try {
       const item = await api<{ id: string }>('/api/content', { body: {
-        ...takePostPlan(), title: postTitle.trim() || `${title} ${highlight}`.trim(), channels: [...CHANNELS], captions: caption.trim() ? Object.fromEntries(CHANNELS.map((c) => [c, caption.trim()])) : {},
+        ...takePostPlan(), title: postTitle.trim() || `${title} ${highlight}`.trim(), channels, captions: caption.trim() ? Object.fromEntries(channels.map((c) => [c, caption.trim()])) : {},
         creative: { requestId: 'schedule', directionId: 'schedule', imageUrl: first, directionName: t('Course schedule', 'جدول مواعيد الدورات'), sizes, pages, schedule: { title, highlight, defaultCity, cover, rows: ready } },
       } });
       navigate(`/content/${item.id}`);
@@ -184,12 +188,14 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
         <div className="schedule__strip">{pages[f.value]!.map((url, i) => <figure key={url}><a href={url} target="_blank" rel="noreferrer"><img src={url} alt={t(`Page ${i + 1}`, `صفحة ${i + 1}`)} data-format={f.value} /></a><figcaption><span>{t(`Page ${i + 1}`, `صفحة ${i + 1}`)}</span><a href={url} download={`engosoft-schedule-${f.value}-${i + 1}.png`}><Download size={13} /> PNG</a></figcaption></figure>)}</div>
       </div>)}
       <div className="schedule__post">
-        <label className="ui-field schedule__caption"><span className="ui-field__label">{t('Caption (one for every platform)', 'الكابشن (واحد لكل المنصات)')} <span className="schedule__channels">{CHANNELS.map((c) => <ChannelIcon key={c} channel={c} size={14} />)}</span></span>
-          <textarea className="ui-input" dir="auto" rows={4} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder={t('Write the caption once; Facebook and Instagram both get it. You can still change it before publishing.', 'اكتب الكابشن مرة واحدة وهينزل على فيسبوك وإنستجرام. تقدر تعدّله قبل النشر.')} /></label>
+        <div className="schedule__channels" role="group" aria-label={t('Platforms', 'المنصات')}>{CHANNELS.map((c) => <button key={c} type="button" aria-pressed={channels.includes(c)}
+          onClick={() => setChannels((list) => (list.includes(c) ? (list.length > 1 ? list.filter((v) => v !== c) : list) : [...list, c]))}><ChannelIcon channel={c} size={15} /> {channelName[c]}</button>)}</div>
+        <label className="ui-field schedule__caption"><span className="ui-field__label">{t('Caption (one for every platform)', 'الكابشن (واحد لكل المنصات)')} </span>
+          <textarea className="ui-input" dir="auto" rows={4} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder={t('Write the caption once; every platform gets it. You can still change it before publishing.', 'اكتب الكابشن مرة واحدة وهينزل على كل المنصات. تقدر تعدّله قبل النشر.')} /></label>
         <label className="ui-field"><span className="ui-field__label">{t('Post title (inside the app only)', 'عنوان المنشور (جوه البرنامج بس)')}</span><input className="ui-input" dir="auto" value={postTitle} onChange={(e) => setPostTitle(e.target.value)} placeholder={`${title} ${highlight}`.trim()} /></label>
         <Button variant="primary" icon={<Send size={15} />} busy={busy === 'post'} onClick={() => void createPost()}>{t('Create the post', 'أنشئ المنشور')}</Button>
       </div>
-      <p className="u-xs u-muted">{t('One post holds every page: publish it as a carousel, or each page on its own. It is saved as a draft for approval.', 'المنشور الواحد فيه كل الصفحات: انشره كاروسيل أو كل صفحة لوحدها. بيتحفظ كمسودة للاعتماد.')}</p>
+      <p className="u-xs u-muted">{t('One post holds every page: it publishes as one carousel with all of them. It is saved as a draft for approval.', 'المنشور الواحد فيه كل الصفحات: بينزل كاروسيل واحد بكل الصفحات. بيتحفظ كمسودة للاعتماد.')}</p>
     </div>}
   </section>;
 }
