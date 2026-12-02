@@ -24,6 +24,11 @@ const CHANNELS = ['facebook', 'instagram'] as const;
 const DEFAULT_TITLE = 'جدول مواعيد دوراتنا خلال';
 const nextMonth = () => { const d = new Date(); d.setMonth(d.getMonth() + 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; };
 const blank = (): ScheduleRow => ({ course: '', date: '', time: '19:00', mode: 'online', city: '' });
+/** The designers' December 2026 posts, shown as the reference, and the same rows as a sheet to load, download or edit. */
+const REFERENCE = {
+  sheet: '/templates/course-schedule-december-2026.csv',
+  pages: [1, 2, 3, 4].map((n) => `/post-assets/schedule/reference/december-${n}.jpg`),
+};
 
 export function ScheduleComposer({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
@@ -59,6 +64,14 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
     }
     if (file.current) file.current.value = '';
     setBusy('');
+  };
+  // The reference's own rows, read through the same sheet parser as an upload.
+  const loadReference = async () => {
+    setBusy('file'); setError('');
+    try {
+      const blob = await (await fetch(REFERENCE.sheet)).blob();
+      await upload(new File([blob], 'course-schedule-december-2026.csv', { type: 'text/csv' }));
+    } catch (reason) { setError(errorMessage(reason, t('The December sheet could not be loaded.', 'تعذّر تحميل شيت ديسمبر.'))); setBusy(''); }
   };
   const fromOdoo = async () => {
     setBusy('odoo'); setError('');
@@ -114,6 +127,17 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
         <Button variant="secondary" icon={<RefreshCw size={15} />} busy={busy === 'odoo'} onClick={() => void fromOdoo()}>{t('Read from Odoo', 'اقرأ من Odoo')}</Button>
       </span>
     </div>
+    <section className="schedule__reference" aria-label={t('Reference design', 'التصميم المرجعي')}>
+      <div className="schedule__reference-head">
+        <div><b>{t('Reference: the approved December posts', 'التصميم المرجعي: بوستات ديسمبر المعتمدة')}</b>
+          <small>{t('Load these exact rows to publish them as they are, change any row first, or download the sheet, edit it in Excel and upload it back.', 'حمّل نفس الصفوف دي عشان تنشرها زي ما هي، أو عدّل فيها الأول، أو نزّل الشيت وعدّله في Excel وارفعه تاني.')}</small></div>
+        <span className="u-row">
+          <Button variant="secondary" size="sm" busy={busy === 'file'} onClick={() => void loadReference()}>{t('Use the December rows', 'استخدم صفوف ديسمبر')}</Button>
+          <a className="ui-btn ui-btn--ghost ui-btn--sm" href={REFERENCE.sheet} download><Download size={14} /> {t('December sheet', 'شيت ديسمبر')}</a>
+        </span>
+      </div>
+      <div className="schedule__reference-pages">{REFERENCE.pages.map((url, i) => <a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} alt={t(`December page ${i + 1}`, `ديسمبر صفحة ${i + 1}`)} loading="lazy" /></a>)}</div>
+    </section>
     <p className="u-xs u-muted">{t('Columns: Course Name, Type (Online/Offline), Start Date, Start Time KSA, City (optional). Arabic headers work too.', 'الأعمدة: Course Name، Type (Online/Offline)، Start Date، Start Time KSA، City (اختياري). العناوين بالعربي بتشتغل كمان.')}</p>
     {problems.length > 0 && <ul className="schedule__problems" role="alert">{problems.slice(0, 8).map((p) => <li key={p}>{p}</li>)}{problems.length > 8 && <li>{t(`…and ${problems.length - 8} more`, `…و${problems.length - 8} غيرهم`)}</li>}</ul>}
 

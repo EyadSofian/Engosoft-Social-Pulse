@@ -78,7 +78,10 @@ export function parseTime(value: unknown): string | null {
 
 export const parseMode = (value: unknown): ScheduleMode => (/off|حضور|onsite|on-site|in.?person|classroom/i.test(clean(value)) ? 'offline' : 'online');
 
-const byDate = (a: ScheduleRow, b: ScheduleRow) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time);
+/** Day order only: within a day the rows keep the sheet's order, as the designers' December posts do (6 Dec: 8 PM, 9 AM, 7:30 PM, 7 PM). */
+const byDate = (a: ScheduleRow, b: ScheduleRow) => a.date.localeCompare(b.date);
+/** Odoo has no sheet order, so its runs go by day and then by start time. */
+const byDateTime = (a: ScheduleRow, b: ScheduleRow) => byDate(a, b) || a.time.localeCompare(b.time);
 
 /** Rows from a sheet. Finds the header row by its names (English or Arabic); without one, reads Course, Type, Date, Time in that order. */
 export function scheduleFromSheet(table: unknown[][], year?: number): { rows: ScheduleRow[]; errors: string[] } {
@@ -116,7 +119,7 @@ export function scheduleFromOdoo(events: ScheduleEntry[], month: string, zone = 
     if (!start.isValid || start.toFormat('yyyy-MM') !== month) return [];
     const city = (event.location ?? '').split(/[,،\n]/)[0].trim();
     return [{ course: event.title.replace(/\s+/g, ' ').trim(), date: start.toISODate()!, time: start.toFormat('HH:mm'), mode: city ? 'offline' as const : 'online' as const, city }];
-  }).sort(byDate);
+  }).sort(byDateTime);
 }
 
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];

@@ -51,3 +51,11 @@
 .schedule__cover[aria-checked='true'] .toggle__track { background: var(--brand); }
 .schedule__cover[aria-checked='true'] .toggle__track i { inset-inline-start: 19px; }
 .schedule__cover:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; border-radius: 6px; }
+/* The approved December posts as a reference, with their rows one click away. */
+.schedule__reference { display: grid; gap: var(--sp-3); padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.schedule__reference-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.schedule__reference-head > div { display: grid; gap: 2px; }
+.schedule__reference-head small { color: var(--text-muted); font-size: var(--fs-xs); }
+.schedule__reference-pages { display: flex; gap: var(--sp-2); overflow-x: auto; padding-bottom: 4px; }
+.schedule__reference-pages img { display: block; height: 220px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 8px; box-shadow: 0 0 0 1px var(--border); }
+@media (max-width: 640px) { .schedule__reference-pages img { height: 170px; } }

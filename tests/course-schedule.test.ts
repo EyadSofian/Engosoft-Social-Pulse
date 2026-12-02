@@ -94,6 +94,19 @@ test('every page is drawn at the exact platform size', async () => {
   }
 });
 
+test('the December reference sheet gives the designers\' three pages in their order', async () => {
+  const file = 'public/templates/course-schedule-december-2026.csv';
+  const { rows, errors } = await parseScheduleFile(readFileSync(file), file);
+  assert.deepEqual(errors, []);
+  assert.equal(rows.length, 23);
+  const pages = paginate(rows, 'feed');
+  assert.deepEqual(pages.map((p) => p.length), [9, 10, 4]);
+  // Within 6 Dec the sheet order stays (8 PM, 9 AM, 7:30 PM, 7 PM), as on the designers' page 1.
+  assert.deepEqual(pages[0].slice(0, 5).map((r) => r.course), ['BIM Fundamentals Structure', 'Revit Structure', '3D MAX & Vray', 'BIM Fundamentals', 'Automotive Mechanicals & Electrical']);
+  assert.deepEqual(pages[2].map((r) => r.course), ['Photoshop', 'HVAC', 'Revit Worksharing MEP', 'Revit Family Creation']);
+  assert.equal(monthHighlight(rows), 'شهر ديسمبر');
+});
+
 test('the cover is drawn at every platform size with the month on it', async () => {
   for (const [format, size] of [['feed', [1080, 1350]], ['square', [1080, 1080]], ['story', [1080, 1920]]] as const) {
     const meta = await sharp(await renderScheduleCover({ format, highlight: 'شهر فبراير' })).metadata();
