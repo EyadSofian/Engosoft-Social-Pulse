@@ -100,11 +100,13 @@ export function ReelMode() {
     if (title.trim().length < 2) { setMessage(t('Give the Reel a short title.', 'اكتب عنوان قصير للريل.')); return; }
     if (!platforms.length) { setMessage(t('Choose at least one platform.', 'اختار منصة واحدة على الأقل.')); return; }
     if (blocked.length) { setMessage(t(`The video does not fit ${blocked.map((p) => PLATFORM_FORMATS[p].label).join(', ')}. Remove those platforms or export a new video.`, `الفيديو مش مناسب لـ ${blocked.map((p) => PLATFORM_FORMATS[p].label).join('، ')}. شيل المنصات دي أو صدّر فيديو جديد.`)); return; }
+    const text = words === 'manual' ? Object.fromEntries(platforms.map((p) => [p, manual.trim()])) : Object.fromEntries(platforms.map((p) => [p, captions[p] ?? '']));
+    const silent = platforms.filter((p) => !text[p]?.trim());
+    if (silent.length) { setMessage(words === 'manual' ? t('Write the caption first.', 'اكتب الكلام الأول، الريل مش هيتنشر من غير كابشن.') : t(`Write the captions first (missing: ${silent.map((p) => PLATFORM_FORMATS[p].label).join(', ')}).`, `اضغط «اكتب الكلام» الأول، ناقص كابشن لـ ${silent.map((p) => PLATFORM_FORMATS[p].label).join('، ')}.`)); return; }
     setBusy('submit'); setMessage('');
     try {
       const savedCovers = await saveReelCovers({ url: cover, ...(coverTimestamp !== undefined ? { timestampMs: coverTimestamp } : {}) }, covers);
       const imageUrl = savedCovers.cover.url;
-      const text = words === 'manual' ? Object.fromEntries(platforms.map((p) => [p, manual.trim()])) : Object.fromEntries(platforms.map((p) => [p, captions[p] ?? '']));
       const id = created || (await api<{ id: string }>('/api/content', { body: { ...takePostPlan(), title: title.trim(), channels: platforms, captions: Object.fromEntries(Object.entries(text).filter(([, v]) => v)), creative: { requestId: 'reel', directionId: 'reel', imageUrl, reelCover: savedCovers.cover, reelCovers: savedCovers.covers, directionName: 'Reel' } } })).id;
       setCreated(id);
       if (created) {

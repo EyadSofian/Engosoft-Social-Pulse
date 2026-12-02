@@ -116,6 +116,8 @@ export function validateMedia(provider:SocialProvider,input:PublishInput,media:M
  if(provider==='linkedin'){if(input.mode!=='direct'||caption.length>3000)throw new Error('LinkedIn requires direct publishing and a caption up to 3,000 characters.');if(new Set(media.map(m=>m.url)).size!==media.length)throw new Error('Select each LinkedIn media item only once.');}
  if(input.kind==='text') {if(!['facebook','linkedin'].includes(provider)||media.length||!caption.trim())throw new Error('Text publishing requires a Facebook or LinkedIn caption and no media.');return;}
  if(!media.length||!ordered&&media.length!==1)throw new Error('Select one media item, or use a carousel.');
+ // A post or Reel never goes out silent: only Stories (and Snapchat Stories) carry no caption.
+ if(input.kind!=='story'&&!(provider==='snapchat'&&input.snapTarget!=='spotlight')&&!caption.trim())throw new Error('النص (الكابشن) فاضي للمنصة دي. اكتبه قبل النشر علشان المنشور ما ينزلش من غير كلام.');
  if(input.kind==='image'&&media.some(m=>m.type!=='image')||input.kind==='video'&&media.some(m=>m.type!=='video'))throw new Error('Media does not match the selected content type.');
  if(provider==='instagram'&&input.kind!=='story'&&caption.length>2200)throw new Error('Instagram captions are limited to 2,200 characters.');
  if(ordered) {

@@ -198,6 +198,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       const [min, max] = CAROUSEL_LIMITS[d.provider as CalendarPlatform]!;
       if (d.media.length < min || d.media.length > max) return t(`Choose ${min}–${max} images for ${platformOf(d.provider).name}.`, `اختار من ${min} إلى ${max} صورة لـ ${platformOf(d.provider).name}.`);
     }
+    if (d.kind !== 'story' && !(d.provider === 'snapchat' && c.snap !== 'spotlight') && !captions[d.provider]?.trim()) return t(`The ${platformOf(d.provider).name} caption is empty. Write it above before publishing.`, `نص ${platformOf(d.provider).name} فاضي. اكتبه في خانة النص قبل النشر.`);
     if (d.provider === 'tiktok') {
       const creator = creators[d.accountId];
       if (creator === 'error') return t('TikTok did not return the account settings. Try again in a moment.', 'تيك توك ما رجّعش إعدادات الحساب. جرّب كمان شوية.');
