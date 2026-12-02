@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
-import { monthHighlight, paginate, parseDay, parseScheduleFile, parseTime, renderSchedulePage, renderScheduleCover, scheduleFromOdoo, scheduleFromSheet, splitCourseName, stretchHighlight, type ScheduleRow } from '../server/course-schedule';
+import { closingPlace, monthHighlight, paginate, parseDay, parseScheduleFile, parseTime, renderSchedulePage, renderScheduleCover, scheduleFromOdoo, scheduleFromSheet, splitCourseName, stretchHighlight, type ScheduleRow } from '../server/course-schedule';
 import { measureText } from '../server/creative-intelligence/typography/text-outline';
 
 test('times are read the way operations type them', () => {
@@ -83,6 +83,23 @@ test('pages fill up like the designers\' December posts, the rest on the last pa
     assert.deepEqual(pages.flat(), DECEMBER, `${format}: every row once, in order`);
   }
   assert.equal(paginate(DECEMBER.slice(0, 6), 'feed').length, 1, 'a short month is one post');
+});
+
+test('the last page always closes with the call to action, at every size and row count', async () => {
+  assert.deepEqual(paginate(DECEMBER, 'square').map((p) => p.length), [6, 6, 7, 4], 'the call to action fits under the four rows, no extra page');
+  const square = closingPlace(DECEMBER.slice(-4), 'square');
+  assert.ok(square && square.stroke && square.scale >= 0.9, 'the square keeps the whole call to action at a readable size');
+  assert.equal(closingPlace(DECEMBER.slice(-4), 'feed')?.scale, 1, 'the 4:5 page stays as designed');
+  for (const format of ['feed', 'square', 'story'] as const) for (let count = 1; count <= DECEMBER.length; count++) {
+    const pages = paginate(DECEMBER.slice(0, count), format);
+    assert.deepEqual(pages.flat(), DECEMBER.slice(0, count), `${format} ${count}: every row once, in order`);
+    const last = pages[pages.length - 1], place = closingPlace(last, format);
+    assert.ok(place, `${format} ${count}: call to action`);
+  }
+  // It is really drawn: the same page without it differs.
+  const rows = DECEMBER.slice(-4);
+  const [closing, plain] = await Promise.all([true, false].map((c) => renderSchedulePage({ rows, format: 'square', closing: c })));
+  assert.notDeepEqual(closing, plain);
 });
 
 test('every page is drawn at the exact platform size', async () => {

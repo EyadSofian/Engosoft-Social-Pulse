@@ -6,7 +6,7 @@
  * never stretched. The look is the designers' December 2026 Illustrator template (the 2 Dec revision): a photo cover,
  * a pale wave background, blue header with
  * lighter Date and Time cells, translucent grey rows with a green edge and a deep shadow, Arial Black type (Archivo
- * Black here), and on a short last page a call to action («خطّط لتعلّمك وابدأ الحين!») under the table.
+ * Black here), and on the last page a call to action («خطّط لتعلّمك وابدأ الحين!») under the table.
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -172,8 +172,17 @@ const GLOSS = { file: 'header-gloss.png', dx: -0.2, dy: -0.05, width: 980.14, he
 /**
  * The call to action under a short last table («خطّط لتعلّمك / وابدأ الحين! / اختر دورتك من جدول الشهر…»), in the
  * design's own coordinates; the block runs from y 812 to 1165 there, 172.5 px under the table and 49 px over the footer.
+ * Shorter spaces (the square, a longer last page) take the next arrangement: the two parts closer together (`fold`),
+ * then without the blue stroke. `margin` is the clear space it keeps above and below in all, `before` the share above.
  */
-const CTA = { top: 812, height: 353, before: 0.78 };
+const CTA = { top: 812, centerX: 530, minScale: 0.75 };
+const CTA_SIZES = [
+  { fold: 0, height: 353, stroke: true, margin: 80, before: 0.78, fullSize: true },
+  { fold: 50, height: 303, stroke: true, margin: 60, before: 0.6, fullSize: false },
+  { fold: 62, height: 191, stroke: false, margin: 44, before: 0.5, fullSize: false },
+];
+/** The last page keeps at least this many rows when rows move to it to make room for the call to action. */
+const CLOSING_ROWS = 2;
 
 /**
  * Per shape: how far the top block (logo, title, table) and the footer move from where they sit on the 4:5 design.
@@ -232,27 +241,42 @@ function frame(format: ScheduleFormat) {
   return { W, H, shift, footerTop, rowsTop, rowsMax: footerTop - TABLE_FLOOR_GAP - rowsTop };
 }
 
-/** How far the call to action moves from its place on the design, or null when the space under the table is too small. */
+/** Where the call to action goes under a table that ends at `tableBottom`, and at which size; null when nothing readable fits. */
 function ctaPlace(format: ScheduleFormat, tableBottom: number) {
-  const { footerTop } = frame(format);
-  const space = footerTop - tableBottom;
-  if (space < CTA.height + 80) return null;
-  return { dy: tableBottom + (space - CTA.height) * CTA.before - CTA.top };
+  const space = frame(format).footerTop - tableBottom;
+  let best: { top: number; scale: number; fold: number; stroke: boolean } | null = null;
+  for (const size of CTA_SIZES) {
+    const scale = Math.min(1, (space - size.margin) / size.height);
+    if (scale < (size.fullSize ? 1 : CTA.minScale) || (best && scale <= best.scale)) continue;
+    best = { top: tableBottom + (space - size.height * scale) * size.before, scale, fold: size.fold, stroke: size.stroke };
+    // The fuller arrangement wins unless it has to shrink noticeably.
+    if (scale >= 0.9) break;
+  }
+  return best;
 }
 
-/** The page layout: where the block starts and whether the call to action comes under the table. */
-function pageLayout(rows: ScheduleRow[], format: ScheduleFormat) {
+/** The page layout: where the block starts and, on the closing page, where the call to action comes under the table. */
+function pageLayout(rows: ScheduleRow[], format: ScheduleFormat, closing: boolean) {
   const f = frame(format);
   const height = tableHeight(rows);
-  const cta = ctaPlace(format, f.rowsTop + PHOTO_SHIFT + height);
-  // With the call to action the block moves down like page 3. A nearly full page stays at the top like page 2;
-  // one with real empty space under it (no room for the call to action) is nudged toward the middle.
+  // With the call to action the block moves down like page 3, unless the call to action needs that space. A nearly full
+  // page stays at the top like page 2; one with real empty space under it is nudged toward the middle.
   const free = f.rowsMax - height;
-  const drop = cta ? PHOTO_SHIFT : free > 150 ? Math.min(PHOTO_SHIFT, free / 2) : 0;
+  const low = closing ? ctaPlace(format, f.rowsTop + PHOTO_SHIFT + height) : null;
+  const high = closing ? ctaPlace(format, f.rowsTop + height) : null;
+  const useLow = low?.stroke && low.scale >= 0.9;
+  const cta = useLow ? low : high;
+  const drop = useLow ? PHOTO_SHIFT : cta ? 0 : free > 150 ? Math.min(PHOTO_SHIFT, free / 2) : 0;
   return { ...f, dy: f.shift.top + drop, tableBottom: f.rowsTop + drop + height, cta };
 }
 
-/** Fills each page as the designers do (page 1 and 2 full); the rest goes on the last page, with the call to action when it fits. */
+/** Where and how big the call to action is on a last page with these rows (null: it does not fit). */
+export const closingPlace = (rows: ScheduleRow[], format: ScheduleFormat) => pageLayout(rows, format, true).cta;
+
+/**
+ * Fills each page as the designers do (page 1 and 2 full); the rest goes on the last page, which always closes with
+ * the call to action. A last page too full for it passes its final rows on to one more page.
+ */
 export function paginate(rows: ScheduleRow[], format: ScheduleFormat): ScheduleRow[][] {
   const max = frame(format).rowsMax;
   const pages: ScheduleRow[][] = [];
@@ -262,6 +286,8 @@ export function paginate(rows: ScheduleRow[], format: ScheduleFormat): ScheduleR
     page.push(row);
   }
   if (page.length) pages.push(page);
+  const last = pages[pages.length - 1];
+  if (last && last.length > CLOSING_ROWS && !closingPlace(last, format)) pages.push(last.splice(-CLOSING_ROWS));
   return pages;
 }
 
@@ -317,7 +343,8 @@ export function stretchHighlight(text: string, width: number, style: TextStyle):
   return best;
 }
 
-export interface SchedulePageInput { rows: ScheduleRow[]; format: ScheduleFormat; title?: string; highlight?: string; defaultCity?: string }
+/** `closing`: the last page of the post, which ends with the call to action (a page drawn on its own is one). */
+export interface SchedulePageInput { rows: ScheduleRow[]; format: ScheduleFormat; title?: string; highlight?: string; defaultCity?: string; closing?: boolean }
 
 const SHADOWS = `<filter id="row" filterUnits="userSpaceOnUse"><feOffset dx="6.7" dy="6.7"/><feGaussianBlur result="b" stdDeviation="4.79"/><feFlood flood-color="#000" flood-opacity=".75"/><feComposite in2="b" operator="in"/><feComposite in="SourceGraphic"/></filter>`
   + `<filter id="cell" filterUnits="userSpaceOnUse"><feOffset dx="0" dy="7"/><feGaussianBlur result="b" stdDeviation="4.79"/><feFlood flood-color="#000" flood-opacity=".75"/><feComposite in2="b" operator="in"/><feComposite in="SourceGraphic"/></filter>`
@@ -333,8 +360,8 @@ function stretchTo(build: (n: number) => string, width: number, style: TextStyle
   return best;
 }
 
-/** The call to action, drawn at the design's coordinates (the caller moves it). Text in Almarai 800 in place of FF Shamel. */
-function callToAction(): string {
+/** The call to action, drawn at the design's coordinates (the caller moves it), its lower part `fold` px higher. Text in Almarai 800 in place of FF Shamel. */
+function callToAction(fold: number, stroke: boolean): string {
   const style: TextStyle = { family: 'Almarai', weight: 800, size: 34.62, color: '#010304' };
   const parts: string[] = [];
   // «خطّط لتعلّمك» over the blue box, stretched before its last letter to the box's width.
@@ -343,17 +370,19 @@ function callToAction(): string {
   parts.push(`<rect x="320.72" y="858.07" width="367.06" height="61.88" fill="${BLUE}"/><rect x="323.72" y="919.95" width="367.06" height="5.34" fill="${GREEN}"/>`);
   const start = stretchTo((n) => `وابـ${'ـ'.repeat(n)}دأ الحيـ${'ـ'.repeat(n)}ن!`, 300, style);
   parts.push(`<path fill="#fff" d="${outlineLine(start, style, { direction: 'rtl', x: 504.25, baseline: 900.72, anchor: 'middle' }).d}"/>`);
+  parts.push(`<g transform="translate(0 ${-fold})">`);
   const pick = 'اختر دورتك من جدول الشهر واحجز مقعدك الان';
   const pickSize = Math.min(34.62, 34.62 * 740 / measureText(pick, style, 'rtl'));
   parts.push(`<path fill="#010304" d="${outlineLine(pick, { ...style, size: pickSize }, { direction: 'rtl', x: 868, baseline: 1046.96, anchor: 'start' }).d}"/>`);
   const chevron = (x: number) => `<path transform="translate(${x} 0)" fill="${GREEN}" stroke="#000" stroke-width="5" stroke-miterlimit="10" d="M897.56,1041.61l17.78,19.76c.38.42.91.66,1.47.66h11.86c.78,0,1.49-.46,1.81-1.17.32-.72.19-1.55-.34-2.13l-16.59-18.44,16.59-18.43c.52-.58.66-1.41.34-2.13-.32-.72-1.03-1.17-1.81-1.17h-11.86c-.56,0-1.09.24-1.47.65l-17.78,19.76c-.68.75-.68,1.9,0,2.64Z"/>`;
   parts.push(chevron(0), chevron(25.69));
-  parts.push(`<path fill="${BLUE}" d="M404.32,1153.24c61.75-49.08,153.51-91.21,231.43-58.34,12.43,5.2,24.03,12.31,34.59,20.53-14.65-10.18-30.83-17.97-48.09-22.32-72.21-17.99-146.63,21.23-200.88,66.39-1.48,1.32-4.93,4.25-6.36,5.65,0,0-10.69-11.91-10.69-11.91h0Z"/>`);
+  if (stroke) parts.push(`<path fill="${BLUE}" d="M404.32,1153.24c61.75-49.08,153.51-91.21,231.43-58.34,12.43,5.2,24.03,12.31,34.59,20.53-14.65-10.18-30.83-17.97-48.09-22.32-72.21-17.99-146.63,21.23-200.88,66.39-1.48,1.32-4.93,4.25-6.36,5.65,0,0-10.69-11.91-10.69-11.91h0Z"/>`);
+  parts.push('</g>');
   return parts.join('');
 }
 
 export async function renderSchedulePage(input: SchedulePageInput): Promise<Buffer> {
-  const layout = pageLayout(input.rows, input.format);
+  const layout = pageLayout(input.rows, input.format, input.closing !== false);
   const { W, H, dy } = layout;
   const parts: string[] = [];
 
@@ -410,7 +439,10 @@ export async function renderSchedulePage(input: SchedulePageInput): Promise<Buff
   // Clipped to the header bar: the plate is taller than the bar, and unclipped it laid a pale band over the first row.
   parts.push(`<clipPath id="gloss-clip"><rect x="${TABLE_LEFT}" y="${r(top)}" width="${TABLE_WIDTH}" height="${HEADER.height}"/></clipPath>`);
   parts.push(`<image href="${await dataUri(GLOSS.file)}" clip-path="url(#gloss-clip)" x="${r(TABLE_LEFT + GLOSS.dx)}" y="${r(top + GLOSS.dy)}" width="${GLOSS.width}" height="${GLOSS.height}" preserveAspectRatio="none" style="mix-blend-mode:overlay" opacity=".7"/>`);
-  if (layout.cta) parts.push(`<g transform="translate(0 ${r(layout.cta.dy)})">${callToAction()}</g>`);
+  if (layout.cta) {
+    const { top: ctaTop, scale, fold, stroke } = layout.cta;
+    parts.push(`<g transform="translate(${r(CTA.centerX * (1 - scale))} ${r(ctaTop - CTA.top * scale)}) scale(${Math.round(scale * 1e4) / 1e4})">${callToAction(fold, stroke)}</g>`);
+  }
 
   // The plate is inside the SVG so the overlay blends with it.
   const bg = await sharp(ASSET(BACKGROUND.file)).extract({ left: BACKGROUND.left, top: Math.max(0, Math.round(BACKGROUND.top - SHIFTS[input.format].top)), width: W, height: H }).jpeg({ quality: 92 }).toBuffer();
@@ -509,7 +541,7 @@ export async function renderSchedule(input: Omit<SchedulePageInput, 'format'> & 
   const highlight = (input.highlight ?? monthHighlight(input.rows)).trim();
   for (const format of input.formats) {
     const pages = paginate([...input.rows].sort(byDate), format);
-    const tables = await Promise.all(pages.map((rows) => renderSchedulePage({ ...input, rows, format })));
+    const tables = await Promise.all(pages.map((rows, i) => renderSchedulePage({ ...input, rows, format, closing: i === pages.length - 1 })));
     out[format] = input.cover === false ? tables : [await renderScheduleCover({ format, highlight }), ...tables];
   }
   return out;

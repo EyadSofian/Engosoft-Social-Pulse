@@ -75,6 +75,8 @@
 .content-versions button { display: grid; gap: 4px; flex: none; width: 88px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface); cursor: pointer; }
 .content-versions button[aria-pressed='true'] { border-color: var(--brand); }
 .content-versions img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 7px; }
+.content-versions img[data-format='square'] { aspect-ratio: 1; }
+.content-versions img[data-format='story'] { aspect-ratio: 9 / 16; }
 .content-versions small { font-size: 10px; color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .content-timeline { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; border-inline-start: 2px solid var(--border); padding-inline-start: 14px; }
 .content-timeline li { position: relative; font-size: 13px; }

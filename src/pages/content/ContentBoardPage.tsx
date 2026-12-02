@@ -209,7 +209,7 @@ export function ContentDrawer({ id, team: given, onClose, onChanged }: { id: str
           {/* A course schedule is several posts per size: show every page, by size, to check them before publishing. */}
           {Object.values(item.creative?.pages ?? {}).flat().length > 1 && <div className="content-pages">{(Object.entries(item.creative!.pages!) as [string, string[]][]).filter(([, urls]) => urls?.length).map(([format, urls]) => <div key={format}>
             <small>{({ feed: t('Feed 4:5 · 1080×1350', 'فيد 4:5 · 1080×1350'), square: t('Square 1:1 · 1080×1080', 'مربع 1:1 · 1080×1080'), story: t('Story 9:16 · 1080×1920', 'ستوري 9:16 · 1080×1920') } as Record<string, string>)[format]}</small>
-            <div className="content-versions">{urls.map((url, i) => <button key={url} type="button" aria-pressed={image === url} onClick={() => setPreview(url)}><img src={url} alt="" /><small>{t(`Page ${i + 1}`, `صفحة ${i + 1}`)}</small></button>)}</div>
+            <div className="content-versions">{urls.map((url, i) => <button key={url} type="button" aria-pressed={image === url} onClick={() => setPreview(url)}><img src={url} alt="" data-format={format} /><small>{t(`Page ${i + 1}`, `صفحة ${i + 1}`)}</small></button>)}</div>
           </div>)}</div>}
           {isReel(item.creative) && <ReelCoversPanel item={item} onSaved={() => { void load(); onChanged(); }} />}
           {!isReel(item.creative) && <SizesPanel item={item} onChanged={() => { void load(); onChanged(); }} />}
