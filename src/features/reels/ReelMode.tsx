@@ -101,7 +101,7 @@ export function ReelMode() {
     if (!platforms.length) { setMessage(t('Choose at least one platform.', 'اختار منصة واحدة على الأقل.')); return; }
     if (blocked.length) { setMessage(t(`The video does not fit ${blocked.map((p) => PLATFORM_FORMATS[p].label).join(', ')}. Remove those platforms or export a new video.`, `الفيديو مش مناسب لـ ${blocked.map((p) => PLATFORM_FORMATS[p].label).join('، ')}. شيل المنصات دي أو صدّر فيديو جديد.`)); return; }
     const text = words === 'manual' ? Object.fromEntries(platforms.map((p) => [p, manual.trim()])) : Object.fromEntries(platforms.map((p) => [p, captions[p] ?? '']));
-    const silent = platforms.filter((p) => !text[p]?.trim());
+    const silent = platforms.every((p) => !text[p]?.trim()) ? platforms : [];
     if (silent.length) { setMessage(words === 'manual' ? t('Write the caption first.', 'اكتب الكلام الأول، الريل مش هيتنشر من غير كابشن.') : t(`Write the captions first (missing: ${silent.map((p) => PLATFORM_FORMATS[p].label).join(', ')}).`, `اضغط «اكتب الكلام» الأول، ناقص كابشن لـ ${silent.map((p) => PLATFORM_FORMATS[p].label).join('، ')}.`)); return; }
     setBusy('submit'); setMessage('');
     try {

@@ -5,7 +5,8 @@
 .schedule-card small { color: var(--text-muted); }
 .schedule-card__icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; background: var(--brand-soft); color: var(--brand); }
 .schedule-card img { width: 64px; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 8px; box-shadow: 0 0 0 1px var(--border); }
-.schedule { display: grid; gap: var(--sp-4); padding: var(--sp-5); border-radius: var(--radius-lg); }
+.schedule { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); padding: var(--sp-5); border-radius: var(--radius-lg); min-width: 0; }
+.schedule > * { min-width: 0; }
 .schedule__head { display: flex; justify-content: space-between; gap: var(--sp-3); align-items: flex-start; }
 .schedule__head h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
 .schedule__sources { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
@@ -33,15 +34,22 @@
 .schedule__pages { display: grid; gap: var(--sp-4); }
 .schedule__pages h3 { margin: 0 0 8px; font-size: var(--fs-sm); }
 .schedule__pages h3 small { color: var(--text-muted); font-weight: 500; }
-.schedule__strip { display: flex; gap: var(--sp-3); overflow-x: auto; padding-bottom: 6px; }
-.schedule__strip figure { margin: 0; flex: none; display: grid; gap: 6px; }
-.schedule__strip img { display: block; height: 320px; width: auto; border-radius: 10px; box-shadow: 0 0 0 1px var(--border), var(--shadow-md); }
-.schedule__strip figcaption { display: flex; justify-content: space-between; font-size: var(--fs-xs); }
+.schedule__pages > div { min-width: 0; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+/* Every page in view, wrapped in rows: nothing scrolls sideways or pushes the screen wider than the window. */
+.schedule__strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 190px), 1fr)); gap: var(--sp-3); }
+.schedule__strip:has(img[data-format='story']) { grid-template-columns: repeat(auto-fill, minmax(min(100%, 140px), 1fr)); }
+.schedule__strip figure { margin: 0; min-width: 0; display: grid; gap: 6px; align-content: start; }
+.schedule__strip figure > a { display: block; }
+.schedule__strip img { display: block; width: 100%; height: auto; border-radius: 10px; box-shadow: 0 0 0 1px var(--border), var(--shadow-sm, 0 1px 3px rgb(0 0 0 / .12)); }
+.schedule__strip figcaption { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--text-muted); }
 .schedule__strip figcaption a { display: inline-flex; align-items: center; gap: 4px; color: var(--brand); font-weight: 700; }
-.schedule__post { display: flex; flex-wrap: wrap; gap: var(--sp-3); align-items: flex-end; }
-.schedule__post .ui-field { flex: 1 1 260px; }
-.schedule__channels { display: inline-flex; gap: 6px; padding-bottom: 10px; }
-@media (max-width: 640px) { .schedule { padding: var(--sp-3); } .schedule__odoo { margin-inline-start: 0; } .schedule__strip img { height: 240px; } .schedule-card { grid-template-columns: auto 1fr; } .schedule-card img { display: none; } }
+.schedule__post { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: end; padding: var(--sp-3); border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface); }
+.schedule__post .schedule__caption { grid-column: 1 / -1; }
+.schedule__post .ui-field { min-width: 0; }
+.schedule__post textarea { resize: vertical; min-height: 96px; }
+.schedule__caption .ui-field__label { display: flex; align-items: center; gap: 8px; }
+.schedule__channels { display: inline-flex; gap: 4px; }
+@media (max-width: 640px) { .schedule { padding: var(--sp-3); } .schedule__odoo { margin-inline-start: 0; } .schedule__post { grid-template-columns: minmax(0, 1fr); } .schedule-card { grid-template-columns: auto 1fr; } .schedule-card img { display: none; } }
 /* The cover switch: its own styles (the legacy .toggle rules only apply inside the old calendar). */
 .schedule__cover { justify-self: start; display: inline-flex; align-items: center; gap: 10px; padding: 6px 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 .schedule__cover > span:last-child { display: grid; gap: 2px; }

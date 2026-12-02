@@ -13,6 +13,7 @@ import { userCan, type AuthUser } from './auth.js';
 import { matchingPost, newPlan } from './domain.js';
 import { db, defineColumn, defineSchema } from './db.js';
 import { isGoal, type Goal } from '../src/domain/goals.js';
+import { captionFor } from '../src/domain/platform-content.js';
 import { getObserved, getPlan, getPlans, savePlan } from './store.js';
 import type { ObservedPost, Platform } from './types.js';
 
@@ -285,7 +286,7 @@ async function schedulePlans(user: AuthUser, item: StoredContent, scheduledAt: s
   for (const channel of item.channels) {
     const platform = TRACKED[channel];
     if (!platform) continue;
-    const plan = await savePlan(newPlan({ platform, title: item.title, caption: item.captions[channel] ?? '', scheduledAt: when.toISOString(), status: 'scheduled', owner: user.name, contentType: 'post', goal: item.goal ?? '', campaign: item.id, notes: `content:${item.id}` }));
+    const plan = await savePlan(newPlan({ platform, title: item.title, caption: captionFor(item.captions, item.channels, channel), scheduledAt: when.toISOString(), status: 'scheduled', owner: user.name, contentType: 'post', goal: item.goal ?? '', campaign: item.id, notes: `content:${item.id}` }));
     planIds.push(plan.id);
   }
   await db.run('UPDATE content_items SET scheduled_at=?, plan_ids_json=? WHERE id=?', [when.toISOString(), JSON.stringify(planIds), item.id]);

@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { captionFor } from '../../src/domain/platform-content.js';
 import { db } from '../db.js';
 import { blankMetrics, type AudienceDemographics, type ConnectorResult, type ObservedPost } from '../types.js';
 import { getContent } from '../workspace.js';
@@ -161,7 +162,7 @@ export async function pollLinkedIn(a: SocialAccount, job: PublishJob): Promise<P
   await verifyTarget(key, targetId, a.externalId);
   const item = await getContent(job.contentId);
   if (!item) return { state: 'unknown', phase };
-  return linkedInResult(await api(key, `/posts/${encodeURIComponent(job.remoteId)}`), targetId, item.captions.linkedin || '');
+  return linkedInResult(await api(key, `/posts/${encodeURIComponent(job.remoteId)}`), targetId, captionFor(item.captions, item.channels, 'linkedin'));
 }
 export async function verifyLinkedInEvidence(a: SocialAccount, externalId: string, job: PublishJob) {
   const result = await pollLinkedIn(a, job);

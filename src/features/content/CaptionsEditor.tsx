@@ -103,6 +103,8 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
   const report = reports[active];
   const spec = specOf(active);
   const anyText = channels.some((c) => (value[c] ?? '').trim());
+  /** The platform whose caption an empty box goes out with (one caption serves every platform). */
+  const shared = text.trim() ? undefined : channels.find((c) => c !== active && (value[c] ?? '').trim());
   // Every change from the AI or a suggestion can be undone and briefly lights up the box.
   const apply = (patch: Captions, label: string) => { setUndo({ label, before: value }); onChange({ ...value, ...patch }); setFlash(Date.now()); };
 
@@ -182,7 +184,7 @@ export function CaptionsEditor({ channels, value, onChange, readOnly, ai, onBusy
       <div className="caps__box" data-flash={flash ? true : undefined} key={flash ? `f${flash}` : 'box'}>
         <textarea className="caps__text" dir="auto" rows={active === 'snapchat' || active === 'tiktok' ? 3 : 7} value={text} readOnly={readOnly}
           aria-label={t(`${channelName[active]} caption`, `نص ${channelName[active]}`)}
-          placeholder={readOnly ? '' : t(`Write the ${channelName[active]} caption, or press “Write with AI”.`, `اكتب نص ${channelName[active]}، أو اضغط «اكتب بالذكاء».`)}
+          placeholder={readOnly ? '' : shared ? t(`Empty: ${channelName[active]} uses the ${channelName[shared]} caption. Write here only to change it for ${channelName[active]}.`, `فاضي: ${channelName[active]} هياخد نفس نص ${channelName[shared]}. اكتب هنا بس لو عايز نص مختلف لـ ${channelName[active]}.`) : t('Write one caption; it goes to every platform you chose. Or press “Write with AI”.', 'اكتب نص واحد وهيتنشر على كل المنصات اللي اخترتها، أو اضغط «اكتب بالذكاء».')}
           onChange={(e) => { onChange({ ...value, [active]: e.target.value }); if (undo) setUndo(null); }} />
         <div className="caps__status">
           <span className="u-tnum" data-over={report.size === 'over' || report.size === 'long' || undefined}>{t(`${report.length} chars`, `${report.length} حرف`)}</span>

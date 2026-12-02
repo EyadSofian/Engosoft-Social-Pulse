@@ -248,3 +248,15 @@ export function unverifiedNumbers(text: string, sources: string[]): string[] {
   const known = new Set(sources.flatMap((s) => latin(s).match(/\d+/g) ?? []));
   return [...new Set((latin(text).match(/\d+/g) ?? []).filter((n) => !known.has(n)))];
 }
+
+/**
+ * The caption a platform goes out with. People usually write one caption for every platform they chose, so a
+ * platform whose own box is empty uses the first caption written for another chosen platform; a platform's own
+ * text, when written, always wins.
+ */
+export function captionFor(captions: Partial<Record<Channel, string>>, channels: readonly Channel[], channel: Channel): string {
+  const own = captions[channel]?.trim();
+  if (own) return captions[channel]!;
+  for (const c of [...channels, ...(Object.keys(captions) as Channel[])]) if (captions[c]?.trim()) return captions[c]!;
+  return '';
+}

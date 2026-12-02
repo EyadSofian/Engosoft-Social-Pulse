@@ -47,6 +47,8 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<'' | 'file' | 'odoo' | 'render' | 'post'>('');
   const [postTitle, setPostTitle] = useState('');
+  /** One caption for every platform of the post. */
+  const [caption, setCaption] = useState('');
 
   const loaded = (result: { rows: ScheduleRow[]; errors: string[]; highlight: string }) => {
     setRows(result.rows); setProblems(result.errors); setPages(null);
@@ -101,7 +103,7 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
     if (pages.story?.[0]) Object.assign(sizes, { 'facebook-story': pages.story[0], 'instagram-story': pages.story[0] });
     try {
       const item = await api<{ id: string }>('/api/content', { body: {
-        ...takePostPlan(), title: postTitle.trim() || `${title} ${highlight}`.trim(), channels: [...CHANNELS], captions: {},
+        ...takePostPlan(), title: postTitle.trim() || `${title} ${highlight}`.trim(), channels: [...CHANNELS], captions: caption.trim() ? Object.fromEntries(CHANNELS.map((c) => [c, caption.trim()])) : {},
         creative: { requestId: 'schedule', directionId: 'schedule', imageUrl: first, directionName: t('Course schedule', 'جدول مواعيد الدورات'), sizes, pages, schedule: { title, highlight, defaultCity, cover, rows: ready } },
       } });
       navigate(`/content/${item.id}`);
@@ -182,8 +184,9 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
         <div className="schedule__strip">{pages[f.value]!.map((url, i) => <figure key={url}><a href={url} target="_blank" rel="noreferrer"><img src={url} alt={t(`Page ${i + 1}`, `صفحة ${i + 1}`)} data-format={f.value} /></a><figcaption><span>{t(`Page ${i + 1}`, `صفحة ${i + 1}`)}</span><a href={url} download={`engosoft-schedule-${f.value}-${i + 1}.png`}><Download size={13} /> PNG</a></figcaption></figure>)}</div>
       </div>)}
       <div className="schedule__post">
-        <label className="ui-field"><span className="ui-field__label">{t('Post title', 'عنوان المنشور')}</span><input className="ui-input" dir="auto" value={postTitle} onChange={(e) => setPostTitle(e.target.value)} /></label>
-        <span className="schedule__channels">{CHANNELS.map((c) => <ChannelIcon key={c} channel={c} size={16} />)}</span>
+        <label className="ui-field schedule__caption"><span className="ui-field__label">{t('Caption (one for every platform)', 'الكابشن (واحد لكل المنصات)')} <span className="schedule__channels">{CHANNELS.map((c) => <ChannelIcon key={c} channel={c} size={14} />)}</span></span>
+          <textarea className="ui-input" dir="auto" rows={4} value={caption} onChange={(e) => setCaption(e.target.value)} placeholder={t('Write the caption once; Facebook and Instagram both get it. You can still change it before publishing.', 'اكتب الكابشن مرة واحدة وهينزل على فيسبوك وإنستجرام. تقدر تعدّله قبل النشر.')} /></label>
+        <label className="ui-field"><span className="ui-field__label">{t('Post title (inside the app only)', 'عنوان المنشور (جوه البرنامج بس)')}</span><input className="ui-input" dir="auto" value={postTitle} onChange={(e) => setPostTitle(e.target.value)} placeholder={`${title} ${highlight}`.trim()} /></label>
         <Button variant="primary" icon={<Send size={15} />} busy={busy === 'post'} onClick={() => void createPost()}>{t('Create the post', 'أنشئ المنشور')}</Button>
       </div>
       <p className="u-xs u-muted">{t('One post holds every page: publish it as a carousel, or each page on its own. It is saved as a draft for approval.', 'المنشور الواحد فيه كل الصفحات: انشره كاروسيل أو كل صفحة لوحدها. بيتحفظ كمسودة للاعتماد.')}</p>

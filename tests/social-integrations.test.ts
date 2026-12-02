@@ -307,6 +307,12 @@ test('the published-video comparison uses Pacific upload dates and lifetime coun
  ], '2026-10-28', '2026-11-24');
  assert.deepEqual(total, { count: 3, views: 150, interactions: 11 });
 });
+test('one caption serves every chosen platform; a platform\'s own caption wins',async()=>{
+ const {captionFor}=await import('../src/domain/platform-content.js');
+ assert.equal(captionFor({instagram:'One for all'},['facebook','instagram'],'facebook'),'One for all');
+ assert.equal(captionFor({facebook:'FB only',instagram:'IG'},['facebook','instagram'],'instagram'),'IG');
+ assert.equal(captionFor({facebook:'  '},['facebook','instagram'],'instagram'),'');
+});
 test('a post or Reel with an empty caption is refused; Stories need none',()=>{
  const video=[{url:'v',type:'video',mimeType:'video/mp4',bytes:10,width:1080,height:1920,duration:20}] as any;
  for(const p of ['instagram','facebook','tiktok','youtube','linkedin'] as const)assert.throws(()=>media.validateMedia(p,{kind:'video',mode:'direct',media:[]} as any,video,'  '),/الكابشن/);

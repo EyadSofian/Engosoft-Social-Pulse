@@ -1,4 +1,5 @@
 import { reelCoverFor } from '../../src/domain/reel-covers.js';
+import { captionFor } from '../../src/domain/platform-content.js';
 import { submitLinkedIn, pollLinkedIn, verifyLinkedInEvidence } from './linkedin.js';
 import { randomUUID } from 'node:crypto';
 import { db } from '../db.js';
@@ -36,7 +37,7 @@ export async function publish(user:AuthUser,input:PublishInput):Promise<PublishJ
  if(!input.consent)throw new Error('Explicit publication consent required.');
  const hybrid=account.provider==='tiktok'&&(input.kind==='video'&&input.mode==='direct'||['image','carousel'].includes(input.kind))&&await hybridConfigured(account.id,input.kind);
  if(!hybrid&&capabilities(account.provider,account)[requiredCapability(input.kind,input.mode)]!=='available')throw new Error('Publishing authorization or application approval is required.');
- const caption=item.captions[account.provider]||'';
+ const caption=captionFor(item.captions,item.channels,account.provider);
  if(account.provider==='tiktok'&&new Set(input.media.map(m=>m.url)).size!==input.media.length)throw new Error('Select each TikTok media item only once.');
  const media=await resolveMedia(item,input.media.map(m=>m.url));validateMedia(account.provider,input,media,caption);
  const cover = input.kind === 'video' ? reelCoverFor(account.provider, item.creative) : undefined;
@@ -95,7 +96,7 @@ async function recordEvidence(id:string) {
  const job=await getJob(id);if(job?.state!=='published'||!job.externalId)return;
  const item=await getContent(job.contentId),a=await getAccount(job.accountId);if(!item||!a)return;
  const plans=await Promise.all(item.planIds.map(getPlan));let plan=plans.find(p=>p?.platform===a.provider&&(!p.accountId||p.accountId===a.externalId));
- plan=await savePlan({...plan||newPlan({platform:a.provider,title:item.title,caption:item.captions[a.provider]||'',scheduledAt:job.createdAt,campaign:item.id}),accountId:a.externalId,status:'published',externalId:job.externalId,permalink:job.url||'',updatedAt:job.updatedAt});
+ plan=await savePlan({...plan||newPlan({platform:a.provider,title:item.title,caption:captionFor(item.captions,item.channels,a.provider),scheduledAt:job.createdAt,campaign:item.id}),accountId:a.externalId,status:'published',externalId:job.externalId,permalink:job.url||'',updatedAt:job.updatedAt});
  const planIds=[...new Set([...item.planIds,plan.id])];
  await db.run('UPDATE content_items SET plan_ids_json=? WHERE id=?',[JSON.stringify(planIds),item.id]);
  // The completed provider response is the evidence; analytics arrive separately through sync.

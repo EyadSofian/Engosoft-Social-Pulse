@@ -5,6 +5,7 @@
  * Snapchat keep their own options and stay on the post page.
  */
 import { randomUUID } from 'node:crypto';
+import { captionFor } from '../../src/domain/platform-content.js';
 import { db } from '../db.js';
 import { getUser, userCan, type AuthUser } from '../auth.js';
 import { approveForPublishing, canSee, getContent, transition, WorkspaceError, type StoredContent } from '../workspace.js';
@@ -44,7 +45,7 @@ async function plan(item: StoredContent, account: SocialAccount): Promise<Omit<P
   const image = variant?.url || originalImage;
   const choice = video ? { kind: 'video' as const, media: [{ url: video.url }] }
     : image ? { kind: 'image' as const, media: [{ url: image }] }
-    : ['facebook','linkedin'].includes(account.provider) && item.captions[account.provider]?.trim() ? { kind: 'text' as const, media: [] }
+    : ['facebook','linkedin'].includes(account.provider) && captionFor(item.captions, item.channels, account.provider).trim() ? { kind: 'text' as const, media: [] }
     : null;
   if (!choice) return no('no_media');
   if (capabilities(account.provider, account)[requiredCapability(choice.kind, 'direct')] !== 'available') return no('authorization');
@@ -172,7 +173,7 @@ export async function validatePreparedPublication(user: AuthUser, input: Publish
   const capability = capabilities(account.provider, account)[requiredCapability(input.kind, 'direct')];
   if (!hybrid && capability !== 'available') throw new Error(capability === 'unsupported' ? 'نوع الميديا غير مدعوم على المنصة في الربط الحالي.' : 'صلاحية نشر نوع الميديا غير متاحة للحساب.');
   const media = await resolveMedia(item, input.media.map(m => m.url));
-  validateMedia(account.provider, input, media, item.captions[account.provider] || '');
+  validateMedia(account.provider, input, media, captionFor(item.captions, item.channels, account.provider));
   const cover = input.kind === 'video' ? reelCoverFor(account.provider, item.creative) : undefined;
   if (cover) {
     const [preparedCover] = await resolveMedia(item, [cover.url]);
@@ -181,8 +182,8 @@ export async function validatePreparedPublication(user: AuthUser, input: Publish
   }
   if (account.provider === 'tiktok' && (!input.privacy || typeof input.isAiGenerated !== 'boolean')) throw new Error('أكمل TikTok Privacy وAI Generated في الشيت.');
   if (account.provider === 'snapchat' && !input.snapTarget) throw new Error('اختر Snapchat Target: story أو spotlight.');
-  if (account.provider === 'snapchat' && input.snapTarget === 'spotlight' && (input.kind !== 'video' || (media[0]?.duration || 0) < 6 || (item.captions.snapchat || '').length > 160 || !input.locale)) throw new Error('Spotlight يحتاج فيديو 6–60 ثانية، ونصًا حتى160 حرفًا، وSnapchat Locale مثل ar_SA.');
-  if (hybrid) validateHybrid(input, item.captions.tiktok || '', media, item.title);
+  if (account.provider === 'snapchat' && input.snapTarget === 'spotlight' && (input.kind !== 'video' || (media[0]?.duration || 0) < 6 || captionFor(item.captions, item.channels, 'snapchat').length > 160 || !input.locale)) throw new Error('Spotlight يحتاج فيديو 6–60 ثانية، ونصًا حتى160 حرفًا، وSnapchat Locale مثل ar_SA.');
+  if (hybrid) validateHybrid(input, captionFor(item.captions, item.channels, 'tiktok'), media, item.title);
 }
 
 /** Queue preflighted media/options; all publication writes still go through the existing evidence/duplicate guard. */

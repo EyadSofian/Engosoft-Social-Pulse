@@ -10,6 +10,7 @@ import { Button } from '../../components/ui/Button';
 import { CAROUSEL_LIMITS, supportsStory, type CalendarPlatform } from '../../domain/calendar-post';
 import { suggestedSlots } from '../../domain/content-voice';
 import { tiktokPhotoTitle } from '../../domain/tiktok-publishing';
+import { captionFor } from '../../domain/platform-content';
 import { api, errorMessage } from '../../lib/api';
 import { businessZone, fromInputValue, toInputValue } from '../../lib/format';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -198,7 +199,7 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       const [min, max] = CAROUSEL_LIMITS[d.provider as CalendarPlatform]!;
       if (d.media.length < min || d.media.length > max) return t(`Choose ${min}–${max} images for ${platformOf(d.provider).name}.`, `اختار من ${min} إلى ${max} صورة لـ ${platformOf(d.provider).name}.`);
     }
-    if (d.kind !== 'story' && !(d.provider === 'snapchat' && c.snap !== 'spotlight') && !captions[d.provider]?.trim()) return t(`The ${platformOf(d.provider).name} caption is empty. Write it above before publishing.`, `نص ${platformOf(d.provider).name} فاضي. اكتبه في خانة النص قبل النشر.`);
+    if (d.kind !== 'story' && !(d.provider === 'snapchat' && c.snap !== 'spotlight') && !captionFor(captions, item.channels, d.provider).trim()) return t('The caption is empty. Write it once above; it goes to every platform.', 'النص فاضي. اكتبه مرة واحدة فوق وهيتنشر على كل المنصات.');
     if (d.provider === 'tiktok') {
       const creator = creators[d.accountId];
       if (creator === 'error') return t('TikTok did not return the account settings. Try again in a moment.', 'تيك توك ما رجّعش إعدادات الحساب. جرّب كمان شوية.');
@@ -492,7 +493,7 @@ function Results({ destinations, outcomes, sending, onRetry }: { destinations: D
 /** Copy the caption, download the design, open the platform; then record that it was published by hand. */
 function ManualKit({ item, channel, record, canRecord, onRecorded, beforeRecord }: { item: PipelineItem; channel: Channel; record?: ManualPublication; canRecord: boolean; onRecorded: (manual: ManualPublication[]) => void; beforeRecord: () => Promise<void> }) {
   const { t, date } = useI18n();
-  const caption = item.captions[channel]?.trim() ?? '';
+  const caption = captionFor(item.captions, item.channels, channel).trim();
   const [copied, setCopied] = useState(false);
   const [recording, setRecording] = useState(false);
   const [url, setUrl] = useState('');
