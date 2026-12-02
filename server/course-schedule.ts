@@ -2,12 +2,14 @@
  * Course schedule posts ("جدول مواعيد دوراتنا خلال شهر …"): the monthly table marketing publishes on Facebook
  * and Instagram. Rows come from an uploaded CSV/XLSX (the same sheet operations already keep: Course Name, Type,
  * Start Date, Start Time KSA) or from the Odoo schedule. The rows are split over as many posts as they need and
- * each page is drawn here, in the brand fonts, at the exact size of each platform format (4:5, 1:1, 9:16) —
- * recomposed for the shape, never stretched. The look follows the approved Illustrator design: silver wave
- * background, black header bar, light rows with dark column rules, blue day and time, partner logos in the footer.
+ * each page is drawn here at the exact size of each platform format (4:5, 1:1, 9:16) — recomposed for the shape,
+ * never stretched. The look is the designers' December 2026 Illustrator template (the 2 Dec revision): a photo cover,
+ * a pale wave background, blue header with
+ * lighter Date and Time cells, translucent grey rows with a green edge and a deep shadow, Arial Black type (Archivo
+ * Black here), and on a short last page a call to action («خطّط لتعلّمك وابدأ الحين!») under the table.
  */
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import express from 'express';
 import { parse as parseCsv } from 'csv-parse/sync';
@@ -16,11 +18,9 @@ import { DateTime } from 'luxon';
 import sharp from 'sharp';
 import { z } from 'zod';
 import { requirePermission, requireUser } from './auth.js';
-import { BRAND } from './creative-intelligence/brand/registry.js';
-import { measureText, outlineText, type TextStyle } from './creative-intelligence/typography/text-outline.js';
+import { measureText, outlineLine, type TextStyle } from './creative-intelligence/typography/text-outline.js';
 import { readOdooSchedule, type ScheduleEntry } from './odoo.js';
 import { mediaDir } from './paths.js';
-import { brandKit, kitFile } from '../src/domain/brand-kits.js';
 
 export type ScheduleMode = 'online' | 'offline';
 export interface ScheduleRow { course: string; date: string; time: string; mode: ScheduleMode; city: string }
@@ -129,191 +129,382 @@ export function monthHighlight(rows: ScheduleRow[]): string {
 }
 
 /* ───────────────────────────── Layout ───────────────────────────── */
+/*
+ * Every number below is read from the designers' Illustrator files (December 2026, 1080×1350): page 1 and 2 are
+ * full tables, page 3 is the same layout 59.28 px lower with the call to action under a short table. The fixed parts
+ * (wave background, header gloss, logo, footer, cover pieces) are cut from those files into public/post-assets/schedule.
+ */
 
-interface Spec { side: number; top: number; bottom: number; unit: number; s: number; bgTop: number }
-/** Per shape: page margins, the platform-safe band (story), the row height and the type scale. */
-const SPECS: Record<ScheduleFormat, Spec> = {
-  feed: { side: 42, top: 40, bottom: 36, unit: 64, s: 1, bgTop: 120 },
-  square: { side: 96, top: 34, bottom: 30, unit: 56, s: 0.9, bgTop: 120 },
-  story: { side: 42, top: 230, bottom: 300, unit: 76, s: 1.06, bgTop: 0 },
+const INK = '#191919';
+const BLUE = '#0053d6';
+const BLUE_LIGHT = '#0068ff';
+const GREEN = '#4dff77';
+/** Arial Black 28.38 px at 93% width in the design; Archivo Black has the same widths. */
+const TABLE_TEXT = 28.38;
+const SQUEEZE = 0.93;
+const TABLE_LEFT = 35.06, TABLE_WIDTH = 1009.88;
+/** Column rules: centre and width. */
+const RULES = [{ x: 444.59, w: 1.46 }, { x: 603.82, w: 2.94 }, { x: 806.28, w: 1.46 }];
+const HEADER = { top: 178.41, height: 61.43, baseline: 44.89 };
+const ROW = { short: 80.23, tall: 137.09, gap: 6, accent: 5.1 };
+/** Where the design starts each header label. */
+const LABELS: [string, number][] = [['Course Name', 145.79], ['Date', 489.92], ['Course type', 615.1], ['Time', 882.07]];
+const NAME_X = 62.13, TIME_X = 820.5;
+/** The widest one-line course name in the design («Revit Family Creation MEP») ends at the first rule. */
+const NAME_WIDTH = 384;
+/** Page 3: the whole block sits this much lower when the call to action fills the space under the table. */
+const PHOTO_SHIFT = 59.28;
+/** Lowest a table may end above the footer (page 1 ends at 1181.19, the footer starts at 1214). */
+const TABLE_FLOOR_GAP = 29;
+
+/** The fixed pieces, at their place on the 1080×1350 design (the PNGs are drawn at 2×). */
+const PIECES = {
+  logo: { file: 'logo.png', left: 20.5, top: 41.5, width: 228.5, height: 80.5 },
+  footer: { file: 'footer.png', left: 37, top: 1214, width: 1015.5, height: 103.5 },
 };
-const COLUMNS = [0.378, 0.148, 0.15, 0.324];
+/** The wave plate (already laid at 30% over white, as the December 2 design shows it): placed 34.15 px left and 224.88 px above the page. */
+const BACKGROUND = { file: 'background.jpg', left: 34, top: 225 };
+/** The blue wave laid over the header in overlay mode at 70%: 980×80 from the header's top-left, so its last 18.6 px tint the first row. */
+const GLOSS = { file: 'header-gloss.png', dx: -0.2, dy: -0.05, width: 980.14, height: 80.02 };
+/**
+ * The call to action under a short last table («خطّط لتعلّمك / وابدأ الحين! / اختر دورتك من جدول الشهر…»), in the
+ * design's own coordinates; the block runs from y 812 to 1165 there, 172.5 px under the table and 49 px over the footer.
+ */
+const CTA = { top: 812, height: 353, before: 0.78 };
+
+/**
+ * Per shape: how far the top block (logo, title, table) and the footer move from where they sit on the 4:5 design.
+ * The square keeps the top and lifts the footer; the story keeps both clear of the platform bars (top 230, bottom 300).
+ */
+const SHIFTS: Record<ScheduleFormat, { top: number; footer: number }> = {
+  feed: { top: 0, footer: 0 },
+  square: { top: 0, footer: -270 },
+  story: { top: 190, footer: 300 },
+};
+
 const TITLE = 'جدول مواعيد دوراتنا خلال';
-const BLUE = BRAND.colors.core.brandBlue.hex;
-const NAVY = BRAND.colors.core.brandDarkBlue.hex;
-const INK = BRAND.colors.core.neutralDark.hex;
-const GREY = '#4A4F57';
-const GREEN = '#4CFF7A';
+/** The design stretches two words of the standard title with a tatweel. */
+const TITLE_SET = 'جدول مواعيـد دوراتـنا خلال';
 
-function geometry(format: ScheduleFormat) {
-  const { width: W, height: H } = SCHEDULE_FORMATS[format];
-  const spec = SPECS[format];
-  const s = spec.s;
-  const tableX = spec.side, tableW = W - spec.side * 2;
-  const footerH = 128 * s;
-  const footerTop = H - spec.bottom - footerH;
-  const titleH = 150 * s, headerH = 50 * s, gap = 26 * s;
-  return { W, H, spec, s, tableX, tableW, footerTop, titleH, headerH, gap, rowsMax: footerTop - 26 * s - (spec.top + titleH + gap + headerH) };
-}
+const tableStyle = (text: string): TextStyle => (/[؀-ۿ]/.test(text)
+  ? { family: 'Almarai', weight: 800, size: TABLE_TEXT, color: INK }
+  : { family: 'Archivo Black', weight: 400, size: TABLE_TEXT, color: INK });
+/** Archivo Black's «&» is a stylised Ɛ; the design's Arial Black has a plain one, so that one character comes from Plus Jakarta Sans. */
+const AMPERSAND: TextStyle = { family: 'Plus Jakarta Sans', weight: 800, size: TABLE_TEXT, color: INK };
+const tableRuns = (text: string, style = tableStyle(text)) => (style.family === 'Archivo Black'
+  ? text.split(/(&)/).filter(Boolean).map((part) => ({ text: part, style: part === '&' ? AMPERSAND : style }))
+  : [{ text, style }]);
+/** Width of a table text as drawn (93% wide). */
+const tableWidth = (text: string) => tableRuns(text).reduce((sum, run) => sum + measureText(run.text, run.style, 'ltr'), 0) * SQUEEZE;
 
-const nameStyle = (s: number): TextStyle => ({ family: 'Plus Jakarta Sans', weight: 800, size: 25 * s, color: INK });
+const DATE_CENTER = 478.44 + tableWidth('1 Dec') / 2;
+const TYPE_CENTER = 658.17 + tableWidth('Online') / 2;
+
 /**
  * Where a course name breaks: whole on one line when it fits. Otherwise before a connecting word (Using, for,
- * with…) when both parts fit, else after the shortest start whose rest fits — the designers' «Automotive /
- * Mechanicals & Electrical» and «Interior Design / Using SketchUp & Canva».
+ * with…) when both parts fit, else after the longest start that fits — never inside «X & Y». The designers'
+ * «BIM Fundamentals / Structure», «Automotive / Mechanicals & Electrical», «Interior Design / Using SketchUp & Canva».
  */
-export function splitCourseName(name: string, width: number, s = 1): [string, string?] {
-  const fits = (text: string, weight = 800) => measureText(text, { ...nameStyle(s), weight, size: (weight === 800 ? 25 : 24) * s }, 'ltr') <= width;
+export function splitCourseName(name: string, width = NAME_WIDTH): [string, string?] {
+  const fits = (text: string) => tableWidth(text) <= width;
   if (fits(name)) return [name];
   const words = name.split(' ');
   if (words.length < 2) return [name];
-  const options = words.slice(1).map((_, i) => [words.slice(0, i + 1).join(' '), words.slice(i + 1).join(' ')] as [string, string]).filter(([a, b]) => fits(a) && fits(b, 650));
+  const options = words.slice(1).map((_, i) => [words.slice(0, i + 1), words.slice(i + 1)])
+    .filter(([a, b]) => a[a.length - 1] !== '&' && b[0] !== '&')
+    .map(([a, b]) => [a.join(' '), b.join(' ')] as [string, string])
+    .filter(([a, b]) => fits(a) && fits(b));
   const connector = options.find(([, b]) => /^(using|for|with|in|and|of|on|via|by|to)\b/i.test(b));
-  return connector ?? options[0] ?? [words[0], words.slice(1).join(' ')];
+  return connector ?? options[options.length - 1] ?? [words[0], words.slice(1).join(' ')];
 }
 
-const isTall = (row: ScheduleRow, nameWidth: number, s: number) => row.mode === 'offline' || splitCourseName(row.course, nameWidth, s).length > 1;
-const rowHeight = (row: ScheduleRow, format: ScheduleFormat) => {
-  const g = geometry(format);
-  return (isTall(row, g.tableW * COLUMNS[0] - 44 * g.s, g.s) ? 1.62 : 1) * g.spec.unit * g.s;
-};
+const rowHeight = (row: ScheduleRow) => (splitCourseName(row.course).length > 1 ? ROW.tall : ROW.short);
+const tableHeight = (rows: ScheduleRow[]) => rows.reduce((sum, row) => sum + rowHeight(row), 0) + ROW.gap * Math.max(0, rows.length - 1);
 
-/** Splits the rows over pages: as few pages as fit, then balanced so the last post is not a stub. */
+function frame(format: ScheduleFormat) {
+  const { width: W, height: H } = SCHEDULE_FORMATS[format];
+  const shift = SHIFTS[format];
+  const footerTop = PIECES.footer.top + shift.footer;
+  const rowsTop = HEADER.top + HEADER.height + shift.top;
+  return { W, H, shift, footerTop, rowsTop, rowsMax: footerTop - TABLE_FLOOR_GAP - rowsTop };
+}
+
+/** How far the call to action moves from its place on the design, or null when the space under the table is too small. */
+function ctaPlace(format: ScheduleFormat, tableBottom: number) {
+  const { footerTop } = frame(format);
+  const space = footerTop - tableBottom;
+  if (space < CTA.height + 80) return null;
+  return { dy: tableBottom + (space - CTA.height) * CTA.before - CTA.top };
+}
+
+/** The page layout: where the block starts and whether the call to action comes under the table. */
+function pageLayout(rows: ScheduleRow[], format: ScheduleFormat) {
+  const f = frame(format);
+  const height = tableHeight(rows);
+  const cta = ctaPlace(format, f.rowsTop + PHOTO_SHIFT + height);
+  // With the call to action the block moves down like page 3. A nearly full page stays at the top like page 2;
+  // one with real empty space under it (no room for the call to action) is nudged toward the middle.
+  const free = f.rowsMax - height;
+  const drop = cta ? PHOTO_SHIFT : free > 150 ? Math.min(PHOTO_SHIFT, free / 2) : 0;
+  return { ...f, dy: f.shift.top + drop, tableBottom: f.rowsTop + drop + height, cta };
+}
+
+/** Fills each page as the designers do (page 1 and 2 full); the rest goes on the last page, with the call to action when it fits. */
 export function paginate(rows: ScheduleRow[], format: ScheduleFormat): ScheduleRow[][] {
-  const max = geometry(format).rowsMax;
-  const heights = rows.map((row) => rowHeight(row, format));
-  let count = 0;
-  for (let i = 0, used = Infinity; i < rows.length; i++) { if (used + heights[i] > max) { count++; used = 0; } used += heights[i]; }
-  if (!rows.length) return [];
-  for (let pages = count; pages <= rows.length; pages++) {
-    const target = heights.reduce((a, b) => a + b, 0) / pages;
-    const out: ScheduleRow[][] = [];
-    let page: ScheduleRow[] = [], used = 0, ok = true;
-    rows.forEach((row, i) => {
-      const remainingPages = pages - out.length - 1;
-      if (page.length && (used + heights[i] > max || (used + heights[i] / 2 > target && remainingPages > 0))) { out.push(page); page = []; used = 0; }
-      page.push(row); used += heights[i];
-      if (used > max) ok = false;
-    });
-    out.push(page);
-    if (ok && out.length <= pages && out.every((p) => p.reduce((sum, row) => sum + rowHeight(row, format), 0) <= max)) return out;
+  const max = frame(format).rowsMax;
+  const pages: ScheduleRow[][] = [];
+  let page: ScheduleRow[] = [];
+  for (const row of rows) {
+    if (page.length && tableHeight([...page, row]) > max) { pages.push(page); page = []; }
+    page.push(row);
   }
-  return rows.map((row) => [row]);
+  if (page.length) pages.push(page);
+  return pages;
 }
 
 /* ───────────────────────────── Drawing ───────────────────────────── */
 
-const r = (n: number) => Math.round(n * 10) / 10;
-const ASSET = (file: string) => resolve(process.cwd(), 'public/post-assets', file);
-const MONTH_ABBR = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+const r = (n: number) => Math.round(n * 100) / 100;
+const ASSET = (file: string) => resolve(process.cwd(), 'public/post-assets/schedule', file);
+const MONTH_ABBR = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** Text runs on one baseline, laid out from x (or centred on it). Returns the SVG and the total width. */
-function runs(parts: { text: string; style: TextStyle; gap?: number }[], x: number, top: number, align: 'start' | 'center' = 'start') {
-  const widths = parts.map((p) => measureText(p.text, p.style, 'ltr'));
-  const total = widths.reduce((a, w, i) => a + w + (parts[i].gap ?? 0), 0);
-  let pen = align === 'center' ? x - total / 2 : x;
-  const maxSize = Math.max(...parts.map((p) => p.style.size));
-  return parts.map((p, i) => {
-    // Align baselines: smaller runs sit lower by the difference in ascent (~0.95 em for these fonts).
-    const y = top + (maxSize - p.style.size) * 0.95;
-    const svg = outlineText({ text: p.text, x: pen, y, width: widths[i] + 2, direction: 'ltr', maxLines: 1, style: p.style }).svg;
-    pen += widths[i] + (p.gap ?? 0);
-    return svg;
-  }).join('');
+/** One table line at a baseline, 93% wide, in coloured parts. `x` is the left edge, or the centre with `center`. */
+function tableLine(parts: { text: string; fill: string }[], x: number, baseline: number, center = false, style?: TextStyle, opacity = 1): string {
+  const base = style ?? tableStyle(parts.map((p) => p.text).join(''));
+  const paths: string[] = [];
+  let pen = 0;
+  for (const part of parts) for (const run of tableRuns(part.text, base)) {
+    const line = outlineLine(run.text, run.style, { direction: 'ltr', x: pen, baseline: 0, anchor: 'start' });
+    paths.push(`<path fill="${part.fill}" d="${line.d}"/>`);
+    pen += line.width;
+  }
+  const left = center ? x - (pen * SQUEEZE) / 2 : x;
+  return `<g transform="translate(${r(left)} ${r(baseline)}) scale(${SQUEEZE} 1)"${opacity < 1 ? ` opacity="${opacity}"` : ''}>${paths.join('')}</g>`;
 }
 
-export interface SchedulePageInput { rows: ScheduleRow[]; format: ScheduleFormat; title?: string; highlight?: string; defaultCity?: string; website?: string }
+/** Letters that join to the next one, so a tatweel can follow them. */
+const JOINS_NEXT = /[بتثجحخسشصضطظعغفقكلمنهيئـ]/;
+/**
+ * The month on the green bar, stretched with tatweels like the design («شهـــر ديسمـــــبر»): a few in the first
+ * word, the rest in the last word before its final two letters, until the line fills the bar.
+ */
+export function stretchHighlight(text: string, width: number, style: TextStyle): string {
+  const words = text.split(' ');
+  const spot = (word: string) => {
+    const letters = [...word];
+    const ok = (i: number) => JOINS_NEXT.test(letters[i]) && /[؀-ۿ]/.test(letters[i + 1] ?? '');
+    const candidates = letters.map((_, i) => i).filter(ok);
+    const early = candidates.filter((i) => i < letters.length - 2);
+    return letters.length >= 5 && early.length ? early[early.length - 1] : candidates[candidates.length - 1];
+  };
+  const build = (count: number) => words.map((word, w) => {
+    const at = spot(word);
+    // The first word takes up to three, the last word the rest (a single word takes all).
+    const n = words.length === 1 ? count : w === 0 ? Math.min(3, count) : w === words.length - 1 ? Math.max(0, count - 3) : 0;
+    if (at === undefined || !n) return word;
+    const letters = [...word];
+    return [...letters.slice(0, at + 1), 'ـ'.repeat(n), ...letters.slice(at + 1)].join('');
+  }).join(' ');
+  let best = text;
+  for (let count = 1; count <= 40; count++) {
+    const candidate = build(count);
+    if (measureText(candidate, style, 'rtl') > width) break;
+    best = candidate;
+  }
+  return best;
+}
+
+export interface SchedulePageInput { rows: ScheduleRow[]; format: ScheduleFormat; title?: string; highlight?: string; defaultCity?: string }
+
+const SHADOWS = `<filter id="row" filterUnits="userSpaceOnUse"><feOffset dx="6.7" dy="6.7"/><feGaussianBlur result="b" stdDeviation="4.79"/><feFlood flood-color="#000" flood-opacity=".75"/><feComposite in2="b" operator="in"/><feComposite in="SourceGraphic"/></filter>`
+  + `<filter id="cell" filterUnits="userSpaceOnUse"><feOffset dx="0" dy="7"/><feGaussianBlur result="b" stdDeviation="4.79"/><feFlood flood-color="#000" flood-opacity=".75"/><feComposite in2="b" operator="in"/><feComposite in="SourceGraphic"/></filter>`
+  + `<filter id="date" filterUnits="userSpaceOnUse"><feOffset dx="0" dy="2"/><feGaussianBlur result="b" stdDeviation="5"/><feFlood flood-color="#000" flood-opacity=".71"/><feComposite in2="b" operator="in"/><feComposite in="SourceGraphic"/></filter>`
+  + `<filter id="month" filterUnits="userSpaceOnUse"><feOffset dx=".67" dy=".67"/><feGaussianBlur result="b" stdDeviation="2.69"/><feFlood flood-color="#000" flood-opacity=".74"/><feComposite in2="b" operator="in"/><feComposite in="SourceGraphic"/></filter>`;
+
+const dataUri = async (image: Buffer | string, type: 'png' | 'jpeg' = 'png') => `data:image/${type};base64,${(typeof image === 'string' ? await sharp(ASSET(image)).toBuffer() : image).toString('base64')}`;
+
+/** Arabic with tatweels added at one spot until the line is `width` wide (or as close as it gets under it). */
+function stretchTo(build: (n: number) => string, width: number, style: TextStyle): string {
+  let best = build(0);
+  for (let n = 1; n <= 30; n++) { const next = build(n); if (measureText(next, style, 'rtl') > width) break; best = next; }
+  return best;
+}
+
+/** The call to action, drawn at the design's coordinates (the caller moves it). Text in Almarai 800 in place of FF Shamel. */
+function callToAction(): string {
+  const style: TextStyle = { family: 'Almarai', weight: 800, size: 34.62, color: '#010304' };
+  const parts: string[] = [];
+  // «خطّط لتعلّمك» over the blue box, stretched before its last letter to the box's width.
+  const plan = stretchTo((n) => `خطّط لتعلّم${'ـ'.repeat(n)}ك`, 360, style);
+  parts.push(`<path fill="#010304" d="${outlineLine(plan, style, { direction: 'rtl', x: 684, baseline: 844.09, anchor: 'start' }).d}"/>`);
+  parts.push(`<rect x="320.72" y="858.07" width="367.06" height="61.88" fill="${BLUE}"/><rect x="323.72" y="919.95" width="367.06" height="5.34" fill="${GREEN}"/>`);
+  const start = stretchTo((n) => `وابـ${'ـ'.repeat(n)}دأ الحيـ${'ـ'.repeat(n)}ن!`, 300, style);
+  parts.push(`<path fill="#fff" d="${outlineLine(start, style, { direction: 'rtl', x: 504.25, baseline: 900.72, anchor: 'middle' }).d}"/>`);
+  const pick = 'اختر دورتك من جدول الشهر واحجز مقعدك الان';
+  const pickSize = Math.min(34.62, 34.62 * 740 / measureText(pick, style, 'rtl'));
+  parts.push(`<path fill="#010304" d="${outlineLine(pick, { ...style, size: pickSize }, { direction: 'rtl', x: 868, baseline: 1046.96, anchor: 'start' }).d}"/>`);
+  const chevron = (x: number) => `<path transform="translate(${x} 0)" fill="${GREEN}" stroke="#000" stroke-width="5" stroke-miterlimit="10" d="M897.56,1041.61l17.78,19.76c.38.42.91.66,1.47.66h11.86c.78,0,1.49-.46,1.81-1.17.32-.72.19-1.55-.34-2.13l-16.59-18.44,16.59-18.43c.52-.58.66-1.41.34-2.13-.32-.72-1.03-1.17-1.81-1.17h-11.86c-.56,0-1.09.24-1.47.65l-17.78,19.76c-.68.75-.68,1.9,0,2.64Z"/>`;
+  parts.push(chevron(0), chevron(25.69));
+  parts.push(`<path fill="${BLUE}" d="M404.32,1153.24c61.75-49.08,153.51-91.21,231.43-58.34,12.43,5.2,24.03,12.31,34.59,20.53-14.65-10.18-30.83-17.97-48.09-22.32-72.21-17.99-146.63,21.23-200.88,66.39-1.48,1.32-4.93,4.25-6.36,5.65,0,0-10.69-11.91-10.69-11.91h0Z"/>`);
+  return parts.join('');
+}
 
 export async function renderSchedulePage(input: SchedulePageInput): Promise<Buffer> {
-  const g = geometry(input.format);
-  const { W, H, s, tableX, tableW, spec } = g;
-  const title = (input.title ?? TITLE).trim() || TITLE;
-  const highlight = (input.highlight ?? monthHighlight(input.rows)).trim();
-  const heights = input.rows.map((row) => rowHeight(row, input.format));
-  const tableH = g.headerH + heights.reduce((a, b) => a + b, 0);
-  // A page with fewer rows centres its title and table in the space between the top and the footer.
-  const blockH = g.titleH + g.gap + tableH;
-  const free = g.footerTop - 26 * s - spec.top - blockH;
-  const top = spec.top + Math.max(0, free / 2);
+  const layout = pageLayout(input.rows, input.format);
+  const { W, H, dy } = layout;
   const parts: string[] = [];
-  const defs = `<defs><linearGradient id="row" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7F8F9"/><stop offset="1" stop-color="#E7E9EC"/></linearGradient><linearGradient id="sheen" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset="0.55" stop-color="#fff" stop-opacity="0.55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></linearGradient><filter id="shadow" x="-5%" y="-5%" width="110%" height="115%"><feGaussianBlur in="SourceAlpha" stdDeviation="${r(7 * s)}"/><feOffset dx="${r(4 * s)}" dy="${r(6 * s)}"/><feComponentTransfer><feFuncA type="linear" slope="0.32"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
 
-  // Title: right-aligned Arabic headline, the month on a green highlight below it.
-  const titleSize = 50 * s;
-  const right = W - spec.side;
-  parts.push(outlineText({ text: title, x: right - 760 * s, y: top + 12 * s, width: 760 * s, align: 'start', direction: 'rtl', maxLines: 1, style: { family: 'Almarai', weight: 800, size: titleSize, color: NAVY } }).svg);
+  // Title: blue, right-aligned to the green bar; the month on the bar, stretched to fill it.
+  const typed = (input.title ?? TITLE).trim() || TITLE;
+  const title = typed === TITLE ? TITLE_SET : typed;
+  const titleStyle: TextStyle = { family: 'Almarai', weight: 800, size: 34.62, color: BLUE };
+  const titleSize = Math.min(34.62, 34.62 * 437 / Math.max(1, measureText(title, titleStyle, 'rtl')));
+  parts.push(`<path fill="${BLUE}" d="${outlineLine(title, { ...titleStyle, size: titleSize }, { direction: 'rtl', x: 1005.18, baseline: 100.13 + dy, anchor: 'start' }).d}"/>`);
+  const highlight = (input.highlight ?? monthHighlight(input.rows)).trim();
   if (highlight) {
-    const hiStyle: TextStyle = { family: 'Almarai', weight: 800, size: 40 * s, color: INK };
-    const hiW = measureText(highlight, hiStyle, 'rtl');
-    const boxW = hiW + 56 * s, boxH = 58 * s, boxX = right - 70 * s - boxW, boxY = top + 82 * s;
-    parts.push(`<rect x="${r(boxX)}" y="${r(boxY)}" width="${r(boxW)}" height="${r(boxH)}" fill="${GREEN}"/>`);
-    parts.push(outlineText({ text: highlight, x: boxX + 28 * s, y: boxY + 9 * s, width: hiW + 2, direction: 'rtl', maxLines: 1, style: hiStyle }).svg);
+    parts.push(`<rect x="572.78" y="${r(120.94 + dy)}" width="428" height="51.18" fill="${GREEN}"/>`);
+    const monthStyle: TextStyle = { family: 'Almarai', weight: 800, size: 34.64, color: INK };
+    const set = stretchHighlight(highlight, 388, monthStyle);
+    const size = Math.min(34.64, 34.64 * 388 / Math.max(1, measureText(set, monthStyle, 'rtl')));
+    parts.push(`<path filter="url(#month)" fill="${INK}" d="${outlineLine(set, { ...monthStyle, size }, { direction: 'rtl', x: 980.78, baseline: 157.83 + dy, anchor: 'start' }).d}"/>`);
   }
 
-  // Table: one shadowed group — header bar, rows, then the dark column rules over them.
-  const tableY = top + g.titleH + g.gap;
-  const colX = COLUMNS.reduce<number[]>((xs, w) => [...xs, xs[xs.length - 1] + w * tableW], [tableX]);
-  const table: string[] = [`<rect x="${r(tableX)}" y="${r(tableY)}" width="${r(tableW)}" height="${r(g.headerH)}" fill="${INK}"/>`];
-  const head: TextStyle = { family: 'Plus Jakarta Sans', weight: 700, size: 23 * s, color: '#FFFFFF' };
-  ['Course Name', 'Date', 'Course type', 'Time'].forEach((label, i) => table.push(runs([{ text: label, style: head }], (colX[i] + colX[i + 1]) / 2, tableY + 12 * s, 'center')));
-  let y = tableY + g.headerH;
-  const nameWidth = tableW * COLUMNS[0] - 44 * s;
-  input.rows.forEach((row, i) => {
-    const h = heights[i];
-    table.push(`<rect x="${r(tableX)}" y="${r(y)}" width="${r(tableW)}" height="${r(h)}" fill="url(#row)"/><rect x="${r(tableX)}" y="${r(y)}" width="${r(tableW)}" height="${r(h * 0.5)}" fill="url(#sheen)"/><rect x="${r(tableX)}" y="${r(y + h - 3 * s)}" width="${r(tableW)}" height="${r(3 * s)}" fill="#C4C8CE"/>`);
-    const mid = y + h / 2;
-    // Course name: one bold line, or the bold start and a lighter second line.
-    const [first, second] = splitCourseName(row.course, nameWidth, s);
-    const ns = nameStyle(s);
+  // Header: the dark blue bar under Course Name, Date and Course type, the lighter Date and Time cells over it.
+  const top = HEADER.top + dy;
+  parts.push(`<g filter="url(#row)"><rect x="34.93" y="${r(top)}" width="771.35" height="${HEADER.height}" fill="${BLUE}"/></g>`);
+  parts.push(`<g filter="url(#cell)"><rect x="806.18" y="${r(top)}" width="238.97" height="${HEADER.height}" fill="${BLUE_LIGHT}"/></g>`);
+  parts.push(`<g filter="url(#date)"><rect x="444.59" y="${r(top)}" width="157.74" height="${HEADER.height}" fill="${BLUE_LIGHT}"/></g>`);
+  for (const [label, x] of LABELS) parts.push(tableLine([{ text: label, fill: '#fff' }], x, top + HEADER.baseline));
+
+  // Rows: translucent grey bars with a deep shadow and a green edge, text centred on the row.
+  let y = top + HEADER.height;
+  for (const row of input.rows) {
+    const h = rowHeight(row), mid = y + h / 2;
+    parts.push(`<g filter="url(#row)"><rect x="${TABLE_LEFT}" y="${r(y)}" width="${TABLE_WIDTH}" height="${h}" fill="#e3e3e3" opacity=".5" stroke="#231f20" stroke-width=".25"/></g>`);
+    const [first, second] = splitCourseName(row.course);
     if (second) {
-      table.push(runs([{ text: first, style: ns }], colX[0] + 26 * s, mid - 31 * s));
-      table.push(runs([{ text: second, style: { ...ns, weight: 650, size: 24 * s, color: GREY } }], colX[0] + 26 * s, mid + 3 * s));
-    } else table.push(runs([{ text: first, style: ns }], colX[0] + 26 * s, mid - 15 * s));
-    // Date: the day in blue, the month in capitals.
+      parts.push(tableLine([{ text: first, fill: INK }], NAME_X, mid - 18));
+      parts.push(tableLine([{ text: second, fill: INK }], NAME_X, mid + 28));
+    } else parts.push(tableLine([{ text: first, fill: INK }], NAME_X, mid + 10.4));
     const day = DateTime.fromISO(row.date);
-    table.push(runs([{ text: String(day.day), style: { family: 'Plus Jakarta Sans', weight: 800, size: 29 * s, color: BLUE }, gap: 7 * s }, { text: MONTH_ABBR[day.month - 1], style: { family: 'Plus Jakarta Sans', weight: 700, size: 21 * s, color: INK } }], (colX[1] + colX[2]) / 2, mid - 17 * s, 'center'));
-    // Type: Online, or Offline with the city in italics below.
-    const typeStyle: TextStyle = { family: 'Plus Jakarta Sans', weight: 800, size: 24 * s, color: INK };
+    parts.push(tableLine([{ text: `${day.day} `, fill: BLUE }, { text: MONTH_ABBR[day.month - 1], fill: INK }], DATE_CENTER, mid + 10.4, true));
     const city = row.city || input.defaultCity || '';
     if (row.mode === 'offline' && city) {
-      table.push(runs([{ text: 'Offline', style: typeStyle }], (colX[2] + colX[3]) / 2, mid - 30 * s, 'center'));
-      table.push(runs([{ text: city, style: { family: 'Plus Jakarta Sans', weight: 500, size: 21 * s, color: GREY, italic: true } }], (colX[2] + colX[3]) / 2, mid + 3 * s, 'center'));
-    } else table.push(runs([{ text: row.mode === 'offline' ? 'Offline' : 'Online', style: typeStyle }], (colX[2] + colX[3]) / 2, mid - 15 * s, 'center'));
-    // Time: 7:30 PM . KSA
+      parts.push(tableLine([{ text: 'Offline', fill: INK }], TYPE_CENTER, mid - 1.1, true));
+      parts.push(tableLine([{ text: city, fill: INK }], TYPE_CENTER, mid + 22, true, { family: /[؀-ۿ]/.test(city) ? 'Almarai' : 'Plus Jakarta Sans', weight: 500, size: 26.23, color: INK, italic: true }, 0.8));
+    } else parts.push(tableLine([{ text: row.mode === 'offline' ? 'Offline' : 'Online', fill: INK }], TYPE_CENTER, mid + 10.4, true));
     const [hh, mm] = row.time.split(':').map(Number);
-    const clock = `${hh % 12 || 12}:${String(mm).padStart(2, '0')}`;
-    table.push(runs([{ text: clock, style: { family: 'Plus Jakarta Sans', weight: 800, size: 29 * s, color: BLUE }, gap: 8 * s }, { text: hh < 12 ? 'AM' : 'PM', style: { family: 'Plus Jakarta Sans', weight: 800, size: 21 * s, color: BLUE }, gap: 6 * s }, { text: '. KSA', style: { family: 'Plus Jakarta Sans', weight: 700, size: 21 * s, color: INK } }], colX[3] + 42 * s, mid - 17 * s));
-    y += h;
-  });
-  for (const x of colX.slice(1, -1)) table.push(`<rect x="${r(x - 1.2 * s)}" y="${r(tableY + g.headerH)}" width="${r(2.4 * s)}" height="${r(y - tableY - g.headerH)}" fill="${INK}"/>`);
-  parts.push(`<g filter="url(#shadow)">${table.join('')}</g>`);
+    // A long time (10:30 AM) moves left to keep clear of the edge, as the designers did.
+    const clock = `${hh % 12 || 12}:${String(mm).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`;
+    parts.push(tableLine([{ text: clock, fill: BLUE }, { text: ' . KSA', fill: INK }], Math.min(TIME_X, 1034 - tableWidth(`${clock} . KSA`)), mid + 10.4));
+    parts.push(`<rect x="34.93" y="${r(y)}" width="${ROW.accent}" height="${h}" fill="${GREEN}"/>`);
+    y += h + ROW.gap;
+  }
+  const bottom = y - ROW.gap;
+  for (const rule of RULES) parts.push(`<rect x="${r(rule.x - rule.w / 2)}" y="${r(top + HEADER.height)}" width="${rule.w}" height="${r(bottom - top - HEADER.height)}" fill="${INK}"/>`);
+  // The blue wave over the header and labels in overlay mode, as the design draws it last; it needs the rows under it, so it goes after them.
+  parts.push(`<image href="${await dataUri(GLOSS.file)}" x="${r(TABLE_LEFT + GLOSS.dx)}" y="${r(top + GLOSS.dy)}" width="${GLOSS.width}" height="${GLOSS.height}" preserveAspectRatio="none" style="mix-blend-mode:overlay" opacity=".7"/>`);
+  if (layout.cta) parts.push(`<g transform="translate(0 ${r(layout.cta.dy)})">${callToAction()}</g>`);
 
-  // Footer: the website, then the payment partners (left) and the accreditation logos (right).
-  const website = input.website ?? 'www.engosoft.com';
-  parts.push(runs([{ text: website, style: { family: 'Plus Jakarta Sans', weight: 700, size: 31 * s, color: INK } }], spec.side + 46 * s, g.footerTop + 6 * s));
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}">${defs}${parts.join('')}</svg>`;
-
-  const bg = await sharp(ASSET('schedule-bg.jpg')).extract({ left: 0, top: spec.bgTop, width: W, height: H }).toBuffer();
-  const logoH = Math.round(96 * s);
-  const logo = await sharp(readFileSync(resolve(process.cwd(), 'public', kitFile(brandKit('official'), { mark: 'lockup', onDark: false }).src.slice(1))), { density: 600 }).resize({ height: logoH }).png().toBuffer();
-  const payments = await sharp(ASSET('schedule-payments.png')).resize({ height: Math.round(58 * s) }).png().toBuffer();
-  const partners = await sharp(ASSET('schedule-partners.png')).resize({ height: Math.round(112 * s) }).png().toBuffer();
-  const pm = await sharp(partners).metadata();
-  const footerBottom = H - spec.bottom;
-  return sharp(bg).composite([
-    { input: Buffer.from(svg), left: 0, top: 0 },
-    { input: logo, left: Math.round(spec.side + 8 * s), top: Math.round(spec.top) },
-    { input: payments, left: Math.round(spec.side + 12 * s), top: Math.round(footerBottom - 58 * s) },
-    { input: partners, left: Math.round(W - spec.side - pm.width!), top: Math.round(footerBottom - pm.height!) },
-  ]).png().toBuffer();
+  // The plate is inside the SVG so the overlay blends with it.
+  const bg = await sharp(ASSET(BACKGROUND.file)).extract({ left: BACKGROUND.left, top: Math.max(0, Math.round(BACKGROUND.top - SHIFTS[input.format].top)), width: W, height: H }).jpeg({ quality: 92 }).toBuffer();
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${SHADOWS}</defs>`
+    + `<image href="${await dataUri(bg, 'jpeg')}" x="0" y="0" width="${W}" height="${H}"/><g style="isolation:isolate">${parts.join('')}</g></svg>`;
+  const layers = [
+    // The logo stays at the top; only the title and table move down on a call-to-action page (as on page 3).
+    await piece({ ...PIECES.logo, top: PIECES.logo.top + SHIFTS[input.format].top }),
+    await piece({ ...PIECES.footer, top: layout.footerTop }),
+  ];
+  return sharp(Buffer.from(svg)).composite(layers).flatten({ background: '#fff' }).png().toBuffer();
 }
 
-/** Renders every page of a schedule in each requested format. */
-export async function renderSchedule(input: Omit<SchedulePageInput, 'format'> & { formats: ScheduleFormat[] }): Promise<Record<ScheduleFormat, Buffer[]>> {
+const piece = async (p: { file: string; left: number; top: number; width: number; height: number }) => ({
+  input: await sharp(ASSET(p.file)).resize({ width: Math.round(p.width), height: Math.round(p.height), fit: 'fill' }).png().toBuffer(),
+  left: Math.round(p.left), top: Math.round(p.top),
+});
+
+/* ───────────────────────────── Cover ───────────────────────────── */
+/*
+ * The December 2 cover: the desk photo with the paper calendar, a dark fade at the top and bottom, the white logo,
+ * the torn blue / green / white strips with «جدول مواعيد / دوراتنا خلال شهر / <month>» and the site at the bottom.
+ * Only the month changes. The photo, the strips and the logo are cut from the designers' file; the words are drawn.
+ */
+const COVER = {
+  photo: 'cover-photo.jpg',
+  title: { file: 'cover-title.png', left: 240, top: 680, width: 670, height: 388 },
+  logo: { file: 'cover-logo.png', left: 54, top: 47, width: 277, height: 95 },
+  globe: { file: 'cover-globe.png', left: 50, top: 1237, width: 59, height: 51 },
+  /** The strips' centres and tilt on the design (measured from the cut). */
+  lines: { blue: { x: 569.5, y: 767.8, angle: -5.45, size: 70.22 }, green: { x: 569.9, y: 879.7, angle: -5.45, size: 58.46 }, white: { x: 591.8, y: 990.9, angle: -3.05, size: 58.46 } },
+};
+/** Per shape: where the photo sits (the story fills above and below with a blurred copy), and how far the title, logo and footer move. */
+const COVER_SHIFTS: Record<ScheduleFormat, { photo: number; title: number; logo: number; footer: number }> = {
+  feed: { photo: 0, title: 0, logo: 0, footer: 0 },
+  square: { photo: -160, title: -160, logo: 0, footer: -270 },
+  // The story keeps the whole 4:5 cover together in the middle (inside the platform bars), with a blurred copy above and below.
+  story: { photo: 285, title: 285, logo: 285, footer: 285 },
+};
+
+/** The month for the white strip: «شهر ديسمبر» → «ديسمبر». */
+const coverMonth = (highlight: string) => highlight.replace(/^\s*شهر\s+/, '').trim();
+
+export async function renderScheduleCover(input: { format: ScheduleFormat; highlight: string }): Promise<Buffer> {
+  const { width: W, height: H } = SCHEDULE_FORMATS[input.format];
+  const shift = COVER_SHIFTS[input.format];
+  const photo = await sharp(ASSET(COVER.photo)).toBuffer();
+  let plate: Buffer;
+  if (input.format === 'story') {
+    const fill = await sharp(photo).resize(W, H, { fit: 'cover' }).blur(40).modulate({ brightness: 0.7 }).toBuffer();
+    plate = await sharp(fill).composite([{ input: photo, left: 0, top: shift.photo }]).jpeg({ quality: 90 }).toBuffer();
+  } else plate = await sharp(photo).extract({ left: 0, top: -shift.photo, width: W, height: H }).jpeg({ quality: 90 }).toBuffer();
+
+  const parts: string[] = [];
+  // The dark fades: #001d35 at half strength in hard-light, 440 px from the photo's top and 411 px up from its bottom.
+  const photoTop = Math.max(0, shift.photo), photoBottom = Math.min(H, shift.photo + 1350);
+  parts.push(`<linearGradient id="fadeTop" x1="0" y1="1" x2="0" y2="0"><stop offset=".23" stop-color="#001d35" stop-opacity="0"/><stop offset=".93" stop-color="#001d35"/></linearGradient>`
+    + `<linearGradient id="fadeBottom" x1="0" y1="0" x2="0" y2="1"><stop offset=".07" stop-color="#001d35" stop-opacity="0"/><stop offset=".77" stop-color="#001d35"/></linearGradient>`);
+  const defs = parts.splice(0).join('');
+  const blend = 'style="mix-blend-mode:hard-light"';
+  parts.push(`<g opacity=".5"><rect ${blend} x="0" y="${photoTop}" width="${W}" height="440" fill="url(#fadeTop)"/></g>`);
+  parts.push(`<g opacity=".5"><rect ${blend} x="0" y="${photoBottom - 411}" width="${W}" height="431" fill="url(#fadeBottom)"/></g>`);
+  const t = COVER.title;
+  parts.push(`<image href="${await dataUri(t.file)}" x="${t.left}" y="${t.top + shift.title}" width="${t.width}" height="${t.height}"/>`);
+  // Words on the strips, centred on each strip and tilted with it.
+  const word = (text: string, at: { x: number; y: number; angle: number; size: number }, fill: string, maxWidth: number) => {
+    const style: TextStyle = { family: 'Almarai', weight: 800, size: at.size, color: fill };
+    const size = Math.min(at.size, at.size * maxWidth / Math.max(1, measureText(text, style, 'rtl')));
+    const d = outlineLine(text, { ...style, size }, { direction: 'rtl', x: 0, baseline: size * 0.36, anchor: 'middle' }).d;
+    return `<path transform="translate(${at.x} ${r(at.y + shift.title)}) rotate(${at.angle})" fill="${fill}" d="${d}"/>`;
+  };
+  parts.push(word('جــدول مــواعيـــد', COVER.lines.blue, '#fff', 560));
+  parts.push(word('دوراتنـا خلال شهـر', COVER.lines.green, '#040404', 480));
+  const month = coverMonth(input.highlight);
+  if (month) {
+    const monthStyle: TextStyle = { family: 'Almarai', weight: 800, size: COVER.lines.white.size, color: '#040404' };
+    parts.push(word(stretchHighlight(month, 210, monthStyle), COVER.lines.white, '#040404', 270));
+  }
+  parts.push(`<image href="${await dataUri(COVER.logo.file)}" x="${COVER.logo.left}" y="${COVER.logo.top + shift.logo}" width="${COVER.logo.width}" height="${COVER.logo.height}"/>`);
+  // The site: white, 89% wide, after the globe and a green bar (Clash Display in the design; Plus Jakarta Sans here).
+  const footerY = 1278.56 + shift.footer;
+  parts.push(`<image href="${await dataUri(COVER.globe.file)}" x="${COVER.globe.left}" y="${COVER.globe.top + shift.footer}" width="${COVER.globe.width}" height="${COVER.globe.height}"/>`);
+  parts.push(`<rect x="103.21" y="${r(1239.71 + shift.footer)}" width="3.62" height="46.29" fill="${GREEN}"/>`);
+  const site: TextStyle = { family: 'Plus Jakarta Sans', weight: 500, size: 44.34, color: '#fff' };
+  const siteSize = Math.min(44.34, 44.34 * 330 / (measureText('www.engosoft.com', site, 'ltr') * 0.8883));
+  parts.push(`<g transform="translate(117.41 ${r(footerY)}) scale(.8883 1)"><path fill="#fff" d="${outlineLine('www.engosoft.com', { ...site, size: siteSize }, { direction: 'ltr', x: 0, baseline: 0, anchor: 'start' }).d}"/></g>`);
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><defs>${defs}</defs>`
+    + `<image href="${await dataUri(plate, 'jpeg')}" x="0" y="0" width="${W}" height="${H}"/><g style="isolation:isolate">${parts.join('')}</g></svg>`;
+  return sharp(Buffer.from(svg)).flatten({ background: '#fff' }).png().toBuffer();
+}
+
+/** Renders every page of a schedule in each requested format: the cover first (unless turned off), then the tables. */
+export async function renderSchedule(input: Omit<SchedulePageInput, 'format'> & { formats: ScheduleFormat[]; cover?: boolean }): Promise<Record<ScheduleFormat, Buffer[]>> {
   const out = {} as Record<ScheduleFormat, Buffer[]>;
+  const highlight = (input.highlight ?? monthHighlight(input.rows)).trim();
   for (const format of input.formats) {
     const pages = paginate([...input.rows].sort(byDate), format);
-    out[format] = await Promise.all(pages.map((rows) => renderSchedulePage({ ...input, rows, format })));
+    const tables = await Promise.all(pages.map((rows) => renderSchedulePage({ ...input, rows, format })));
+    out[format] = input.cover === false ? tables : [await renderScheduleCover({ format, highlight }), ...tables];
   }
   return out;
 }
@@ -323,7 +514,7 @@ export async function renderSchedule(input: Omit<SchedulePageInput, 'format'> & 
 const rowSchema = z.object({ course: z.string().trim().min(1).max(120), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), mode: z.enum(['online', 'offline']), city: z.string().trim().max(40).default('') });
 const renderRequest = z.object({
   rows: z.array(rowSchema).min(1).max(80), formats: z.array(z.enum(['feed', 'square', 'story'])).min(1).max(3),
-  title: z.string().trim().max(60).optional(), highlight: z.string().trim().max(40).optional(), defaultCity: z.string().trim().max(40).optional(),
+  title: z.string().trim().max(60).optional(), highlight: z.string().trim().max(40).optional(), defaultCity: z.string().trim().max(40).optional(), cover: z.boolean().optional(),
 });
 
 export function registerScheduleRoutes(app: express.Express) {

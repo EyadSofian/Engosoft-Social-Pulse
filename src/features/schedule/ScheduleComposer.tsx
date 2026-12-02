@@ -34,6 +34,8 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
   const [highlight, setHighlight] = useState('');
   const [defaultCity, setDefaultCity] = useState('Riyadh');
   const [formats, setFormats] = useState<Format[]>(['feed', 'square']);
+  /** The photo cover with the month as page 1 (on by default, as in the designers' set). */
+  const [cover, setCover] = useState(true);
   const [month, setMonth] = useState(nextMonth);
   const [pages, setPages] = useState<Pages | null>(null);
   const [problems, setProblems] = useState<string[]>([]);
@@ -70,7 +72,7 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
     if (!ready.length) { setError(t('Add at least one course with a name, date and time.', 'أضف دورة واحدة على الأقل باسمها وتاريخها ووقتها.')); return; }
     if (!formats.length) { setError(t('Choose at least one size.', 'اختر مقاسًا واحدًا على الأقل.')); return; }
     setBusy('render'); setError('');
-    try { setPages((await api<{ pages: Pages }>('/api/schedule/render', { body: { rows: ready, formats, title, highlight, defaultCity } })).pages); }
+    try { setPages((await api<{ pages: Pages }>('/api/schedule/render', { body: { rows: ready, formats, title, highlight, defaultCity, cover } })).pages); }
     catch (reason) { setError(errorMessage(reason, t('The schedule could not be drawn.', 'تعذّر رسم الجدول.'))); }
     setBusy('');
   };
@@ -87,7 +89,7 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
     try {
       const item = await api<{ id: string }>('/api/content', { body: {
         ...takePostPlan(), title: postTitle.trim() || `${title} ${highlight}`.trim(), channels: [...CHANNELS], captions: {},
-        creative: { requestId: 'schedule', directionId: 'schedule', imageUrl: first, directionName: t('Course schedule', 'جدول مواعيد الدورات'), sizes, pages, schedule: { title, highlight, defaultCity, rows: ready } },
+        creative: { requestId: 'schedule', directionId: 'schedule', imageUrl: first, directionName: t('Course schedule', 'جدول مواعيد الدورات'), sizes, pages, schedule: { title, highlight, defaultCity, cover, rows: ready } },
       } });
       navigate(`/content/${item.id}`);
     } catch (reason) { setError(errorMessage(reason, t('The post could not be created.', 'تعذّر إنشاء المنشور.'))); }
@@ -142,6 +144,10 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
         <span className="schedule__shape" data-format={f.value} /><b>{t(f.en, f.ar)}</b><small dir="ltr">{f.size}</small><small>{f.platforms}</small>
       </button>)}
     </div>
+    <button type="button" className="schedule__cover" role="switch" aria-checked={cover} onClick={() => { setCover((on) => !on); setPages(null); }}>
+      <span className="toggle__track"><i /></span>
+      <span>{t('Cover page with the month first', 'صفحة غلاف بالشهر في الأول')}<small>{t('The calendar photo with the month name, before the tables.', 'صورة النتيجة واسم الشهر، قبل الجداول.')}</small></span>
+    </button>
 
     {error && <p role="alert" className="creative-home__error">{error}</p>}
     <div className="u-row"><Button variant="primary" busy={busy === 'render'} onClick={() => void render()}>{pages ? t('Draw again', 'ارسم تاني') : t(`Preview the posts (${ready.length} courses)`, `اعرض البوستات (${ready.length} دورة)`)}</Button></div>

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import sharp from 'sharp';
-import { monthHighlight, paginate, parseDay, parseScheduleFile, parseTime, renderSchedulePage, scheduleFromOdoo, scheduleFromSheet, splitCourseName, type ScheduleRow } from '../server/course-schedule';
+import { monthHighlight, paginate, parseDay, parseScheduleFile, parseTime, renderSchedulePage, renderScheduleCover, scheduleFromOdoo, scheduleFromSheet, splitCourseName, stretchHighlight, type ScheduleRow } from '../server/course-schedule';
+import { measureText } from '../server/creative-intelligence/typography/text-outline';
 
 test('times are read the way operations type them', () => {
   assert.equal(parseTime('7:00 PM KSA'), '19:00');
@@ -50,30 +51,52 @@ test('the downloadable templates read back without errors', async () => {
 });
 
 test('long course names break like the approved design', () => {
-  assert.deepEqual(splitCourseName('AutoCad', 330), ['AutoCad']);
-  assert.deepEqual(splitCourseName('Automotive Mechanicals & Electrical', 330), ['Automotive', 'Mechanicals & Electrical']);
-  assert.deepEqual(splitCourseName('Interior Design Using SketchUp & Canva', 330), ['Interior Design', 'Using SketchUp & Canva']);
+  assert.deepEqual(splitCourseName('AutoCad'), ['AutoCad']);
+  assert.deepEqual(splitCourseName('Revit Family Creation MEP'), ['Revit Family Creation MEP'], 'the widest one-line name in the design');
+  assert.deepEqual(splitCourseName('BIM Fundamentals Structure'), ['BIM Fundamentals', 'Structure']);
+  assert.deepEqual(splitCourseName('Automotive Mechanicals & Electrical'), ['Automotive', 'Mechanicals & Electrical']);
+  assert.deepEqual(splitCourseName('Interior Design Using SketchUp & Canva'), ['Interior Design', 'Using SketchUp & Canva']);
 });
 
-const month = (n: number, offlineEvery = 3): ScheduleRow[] => Array.from({ length: n }, (_, i) => ({ course: i % 5 === 0 ? 'Interior Design Using SketchUp & Canva' : `Course ${i + 1}`, date: `2026-11-${String(1 + (i % 28)).padStart(2, '0')}`, time: '19:00', mode: i % offlineEvery === 0 ? 'offline' : 'online', city: '' }));
+test('the month on the green bar is stretched with tatweels like the design', () => {
+  const style = { family: 'Almarai' as const, weight: 800, size: 34.64, color: '#000' };
+  const set = stretchHighlight('شهر ديسمبر', 388, style);
+  assert.match(set, /^شهـ+ر ديسمـ+بر$/);
+  assert.ok(measureText(set, style, 'rtl') <= 388);
+  assert.ok(measureText(set, style, 'rtl') > 330, 'fills the bar');
+});
 
-test('a month is split over balanced pages, in order, each within the page', () => {
-  const rows = month(31);
+const R = (course: string, day: number, time: string, offline = false): ScheduleRow => ({ course, date: `2026-12-${String(day).padStart(2, '0')}`, time, mode: offline ? 'offline' : 'online', city: '' });
+/** The 23 runs of the designers' December 2026 files, which they laid out as 9 + 10 + 4 with the photo on page 3. */
+const DECEMBER = [
+  R('BIM Fundamentals Structure', 1, '20:00'), R('Revit Structure', 6, '20:00'), R('3D MAX & Vray', 6, '09:00', true), R('BIM Fundamentals', 6, '19:30'),
+  R('Automotive Mechanicals & Electrical', 6, '19:00', true), R('3D MAX & Vray', 7, '18:30', true), R('PMP', 8, '19:00'), R('AI Tools', 8, '20:00'),
+  R('Interior Design Using SketchUp & Canva', 10, '10:30'), R('Revit Architecture', 10, '19:30'), R('Interior Design Using SketchUp & Canva', 15, '20:00'),
+  R('AI Tools', 15, '18:30', true), R('AutoCad', 17, '20:00'), R('Plumbing', 17, '19:00'), R('AutoCad', 20, '18:30', true), R('Revit Family Creation MEP', 21, '19:00'),
+  R('Lighting', 23, '19:00'), R('CMRP', 27, '19:00'), R('PRIMAVERA', 29, '20:00'), R('Photoshop', 30, '20:00'), R('HVAC', 30, '19:00'), R('Revit Worksharing MEP', 30, '19:00'), R('Revit Family Creation', 31, '20:00'),
+];
+
+test('pages fill up like the designers\' December posts, the rest on the last page', () => {
+  assert.deepEqual(paginate(DECEMBER, 'feed').map((p) => p.length), [9, 10, 4]);
   for (const format of ['feed', 'square', 'story'] as const) {
-    const pages = paginate(rows, format);
-    assert.ok(pages.length >= 2, `${format}: more than one post`);
-    assert.deepEqual(pages.flat(), rows, `${format}: every row once, in order`);
-    const sizes = pages.map((p) => p.length);
-    assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 4, `${format}: balanced, got ${sizes.join('/')}`);
+    const pages = paginate(DECEMBER, format);
+    assert.deepEqual(pages.flat(), DECEMBER, `${format}: every row once, in order`);
   }
-  assert.equal(paginate(month(6), 'feed').length, 1, 'a short month is one post');
+  assert.equal(paginate(DECEMBER.slice(0, 6), 'feed').length, 1, 'a short month is one post');
 });
 
 test('every page is drawn at the exact platform size', async () => {
-  const rows = month(8);
+  const rows = DECEMBER.slice(0, 8);
   for (const [format, size] of [['feed', [1080, 1350]], ['square', [1080, 1080]], ['story', [1080, 1920]]] as const) {
     const png = await renderSchedulePage({ rows, format, defaultCity: 'Riyadh' });
     const meta = await sharp(png).metadata();
+    assert.deepEqual([meta.width, meta.height], size, format);
+  }
+});
+
+test('the cover is drawn at every platform size with the month on it', async () => {
+  for (const [format, size] of [['feed', [1080, 1350]], ['square', [1080, 1080]], ['story', [1080, 1920]]] as const) {
+    const meta = await sharp(await renderScheduleCover({ format, highlight: 'شهر فبراير' })).metadata();
     assert.deepEqual([meta.width, meta.height], size, format);
   }
 });

@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export type BrandFontFamily = 'Almarai' | 'Plus Jakarta Sans';
+export type BrandFontFamily = 'Almarai' | 'Plus Jakarta Sans' | 'Archivo Black';
 export interface BrandFontFile { family: BrandFontFamily; file: string; weight: number | [number, number]; style: 'normal' | 'italic'; variable: boolean }
 
-/** Vendored SIL OFL 1.1 files (licenses in brand/fonts). Almarai ships four static weights; Plus Jakarta Sans is variable. */
+/**
+ * Vendored SIL OFL 1.1 files (licenses in brand/fonts). Almarai ships four static weights; Plus Jakarta Sans is variable.
+ * Archivo Black stands in for Arial Black in the course schedule design (same widths within 1%, and free to ship).
+ */
 export const BRAND_FONT_FILES: readonly BrandFontFile[] = [
   { family: 'Almarai', file: 'brand/fonts/Almarai-Light.ttf', weight: 300, style: 'normal', variable: false },
   { family: 'Almarai', file: 'brand/fonts/Almarai-Regular.ttf', weight: 400, style: 'normal', variable: false },
@@ -12,6 +15,7 @@ export const BRAND_FONT_FILES: readonly BrandFontFile[] = [
   { family: 'Almarai', file: 'brand/fonts/Almarai-ExtraBold.ttf', weight: 800, style: 'normal', variable: false },
   { family: 'Plus Jakarta Sans', file: 'brand/fonts/PlusJakartaSans[wght].ttf', weight: [200, 800], style: 'normal', variable: true },
   { family: 'Plus Jakarta Sans', file: 'brand/fonts/PlusJakartaSans-Italic[wght].ttf', weight: [200, 800], style: 'italic', variable: true },
+  { family: 'Archivo Black', file: 'brand/fonts/ArchivoBlack-Regular.ttf', weight: 400, style: 'normal', variable: false },
 ];
 
 /** The file that serves a family at a weight: nearest static weight, or the variable file clamped to its axis. */
