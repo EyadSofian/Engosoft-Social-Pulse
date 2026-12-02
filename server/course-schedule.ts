@@ -379,11 +379,12 @@ export async function renderSchedulePage(input: SchedulePageInput): Promise<Buff
   parts.push(`<g filter="url(#date)"><rect x="444.59" y="${r(top)}" width="157.74" height="${HEADER.height}" fill="${BLUE_LIGHT}"/></g>`);
   for (const [label, x] of LABELS) parts.push(tableLine([{ text: label, fill: '#fff' }], x, top + HEADER.baseline));
 
-  // Rows: translucent grey bars with a deep shadow and a green edge, text centred on the row.
+  // Rows: light bars with a deep shadow and a green edge, text centred on the row. The design's 50% grey reads as
+  // #f0f0f0 in the designers' export; drawn translucent here the shadow showed through and turned the rows dull grey.
   let y = top + HEADER.height;
   for (const row of input.rows) {
     const h = rowHeight(row), mid = y + h / 2;
-    parts.push(`<g filter="url(#row)"><rect x="${TABLE_LEFT}" y="${r(y)}" width="${TABLE_WIDTH}" height="${h}" fill="#e3e3e3" opacity=".5" stroke="#231f20" stroke-width=".25"/></g>`);
+    parts.push(`<g filter="url(#row)"><rect x="${TABLE_LEFT}" y="${r(y)}" width="${TABLE_WIDTH}" height="${h}" fill="#f0f0f0" stroke="#231f20" stroke-width=".25"/></g>`);
     const [first, second] = splitCourseName(row.course);
     if (second) {
       parts.push(tableLine([{ text: first, fill: INK }], NAME_X, mid - 18));
@@ -406,7 +407,9 @@ export async function renderSchedulePage(input: SchedulePageInput): Promise<Buff
   const bottom = y - ROW.gap;
   for (const rule of RULES) parts.push(`<rect x="${r(rule.x - rule.w / 2)}" y="${r(top + HEADER.height)}" width="${rule.w}" height="${r(bottom - top - HEADER.height)}" fill="${INK}"/>`);
   // The blue wave over the header and labels in overlay mode, as the design draws it last; it needs the rows under it, so it goes after them.
-  parts.push(`<image href="${await dataUri(GLOSS.file)}" x="${r(TABLE_LEFT + GLOSS.dx)}" y="${r(top + GLOSS.dy)}" width="${GLOSS.width}" height="${GLOSS.height}" preserveAspectRatio="none" style="mix-blend-mode:overlay" opacity=".7"/>`);
+  // Clipped to the header bar: the plate is taller than the bar, and unclipped it laid a pale band over the first row.
+  parts.push(`<clipPath id="gloss-clip"><rect x="${TABLE_LEFT}" y="${r(top)}" width="${TABLE_WIDTH}" height="${HEADER.height}"/></clipPath>`);
+  parts.push(`<image href="${await dataUri(GLOSS.file)}" clip-path="url(#gloss-clip)" x="${r(TABLE_LEFT + GLOSS.dx)}" y="${r(top + GLOSS.dy)}" width="${GLOSS.width}" height="${GLOSS.height}" preserveAspectRatio="none" style="mix-blend-mode:overlay" opacity=".7"/>`);
   if (layout.cta) parts.push(`<g transform="translate(0 ${r(layout.cta.dy)})">${callToAction()}</g>`);
 
   // The plate is inside the SVG so the overlay blends with it.
