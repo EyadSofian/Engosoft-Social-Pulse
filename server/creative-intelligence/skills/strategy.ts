@@ -32,9 +32,10 @@ export const contentStrategist: DesignSkill<'content-strategist'> = {
 };
 
 export const hookWriter: DesignSkill<'hook-writer'> = {
-  id: 'hook-writer', version: 'hook-writer:v1',
+  id: 'hook-writer', version: 'hook-writer:v2',
   purpose: 'Writes scroll-stopping hooks — the first words the eye reads — and picks the strongest.',
   rules: [
+    'When the user gave the exact text for the post, hook 0 is their main line verbatim and it is the chosen one; the other hooks are only alternatives for the record.',
     'Write 4 hook options with different patterns: outcome ("قُد المرافق باحتراف"), identity ("لمديري المرافق الطامحين"), urgency, contrast/tension, question, bold claim (only if verifiable), number (only from facts).',
     'A hook is short (2–6 words), concrete and specific to this course; no generic lines like "طوّر مهاراتك" or "فرصتك الذهبية".',
     'Natural, modern Arabic that a professional in Saudi Arabia and Egypt would respect: Modern Standard Arabic by default, light and direct; no clichés, no forced rhymes, no exaggeration.',
@@ -47,9 +48,12 @@ export const hookWriter: DesignSkill<'hook-writer'> = {
 };
 
 export const copywriter: DesignSkill<'copywriter'> = {
-  id: 'copywriter', version: 'copywriter:v1',
+  id: 'copywriter', version: 'copywriter:v2',
   purpose: 'Writes the canonical words rendered in the image: headline, supporting line and CTA.',
   rules: [
+    'THE USER\'S OWN TEXT COMES FIRST. When the request gives the exact words for the post — in quotes («…», "…"), after «اكتب» / «النص» / «الكلام ده» / "write", or listed as "Exact on-image text given by the user" — those words ARE the copy. Put them in verbatim: the same words, order, spelling, dialect, digits and punctuation. Never rewrite, shorten, translate, correct the register, add diacritics, or "improve" them, and add no words to a field that holds them. The word limits below do not apply to them.',
+    'Place each of the user\'s lines in the field that plays its part: their main (first) line is the headline, the next line(s) the supporting line, a call to action they wrote the CTA. Write only the fields their text leaves empty — usually just the CTA — and leave the supporting line empty rather than inventing one when they gave a single sentence that already says everything.',
+    'Only when the request describes the post instead of giving its words, write the copy yourself as follows.',
     'Headline: built from the chosen hook, max 7 words, strong and meaningful on its own. Supporting line: max 10 words, adds the concrete what (course name, format). CTA: 2–3 words (سجّل الآن، احجز مقعدك، انضم الآن).',
     'Arabic unless the user writes English. Correct spelling, hamzas and diacritics only where they prevent misreading (e.g. قُد).',
     'Latin acronyms (CFM, PMP, BIM) stay in Latin letters.',
