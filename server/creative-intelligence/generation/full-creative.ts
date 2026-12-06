@@ -21,6 +21,7 @@ import { applyCampaignStamp, campaignBrief, stampGeometry, stampRoom, stampText,
 import { checkFinish, finishCheckOn, type FinishProblem, type Overlay } from '../criticism/finish-check.js';
 import { plannedLogoBox, resolveLogo, type Corner, type LogoDecision, type NoLogoDecision } from '../logo-resolution/resolver.js';
 import type { SafeArea } from '../logo-resolution/validator.js';
+import { keepUserCopy, userTextOf, type UserText } from './user-copy.js';
 import { approvedStrings, checkCopy, copyPasses, type CanonicalCopy, type CopyBlock, type CopyCheck } from '../typography-validation/copy-check.js';
 import { compileBriefPrompt, compileDesignPrompt, DEFAULT_SETTINGS, ENGINE_SKILL_VERSIONS, ENGINE_VERSION, planCaptions, planDesign, planStrategy, type DesignDecision, type EngineSettings, type ReferenceInput, type ReservedArea, type StrategyDecision, type UserReference } from '../skills/engine.js';
 import { THEMES, type ThemeId } from '../skills/themes.js';
@@ -238,12 +239,21 @@ export async function planCreative(prompt: string, format: CreativeFormat, count
  * Design-engine planning: the strategy stage (idea, copy, hooks, captions, references, themes), then a design
  * plan per direction (layout, weight, spacing, type, image, light, colour, brand, logo, compositing).
  */
-export async function planCreativeWithEngine(prompt: string, format: CreativeFormat, count: number, context: VerifiedCourseContext | undefined, env: NodeJS.ProcessEnv, style: string | undefined, requested: Partial<EngineSettings> | undefined, onDesigning?: () => void, extra: { objective?: string; attachments?: UserReference[]; campaign?: CampaignIdentity } = {}): Promise<CreativeBriefPlan> {
+export async function planCreativeWithEngine(prompt: string, format: CreativeFormat, count: number, context: VerifiedCourseContext | undefined, env: NodeJS.ProcessEnv, style: string | undefined, requested: Partial<EngineSettings> | undefined, onDesigning?: () => void, extra: { objective?: string; attachments?: UserReference[]; campaign?: CampaignIdentity; /** The person's own words for the post (`userTextOf`). */ userText?: UserText } = {}): Promise<CreativeBriefPlan> {
   const settings: EngineSettings = { ...DEFAULT_SETTINGS, ...requested };
   const facts = factLines(context);
   const factContext = context ? JSON.stringify({ course: context.facts.title.value, lines: facts, registration: context.facts.registrationUrl?.value ?? null }) : 'none — do not imply any date or schedule';
   const spec = CREATIVE_FORMATS[format];
-  const { decision: strategy, references } = await planStrategy({ prompt, format: spec.label, count, facts, factContext, settings, style, objective: extra.objective, attachments: extra.attachments, env });
+  const userText = extra.userText ?? { exact: [], keep: [] };
+  const { decision: strategy, references } = await planStrategy({ prompt, format: spec.label, count, facts, factContext, settings, style, objective: extra.objective, attachments: extra.attachments, userText, env });
+  // The person's own words go on the post as written: a copywriter that reworded them is corrected here, before
+  // the layout, the captions and the image prompt are planned around the copy.
+  const kept = keepUserCopy(strategy.copywriter, userText.exact);
+  strategy.copywriter = kept.copy;
+  if (kept.restored.length && strategy.hookWriter.hooks.length) {
+    strategy.hookWriter.hooks[0] = { ...strategy.hookWriter.hooks[0], text: kept.copy.headline };
+    strategy.hookWriter.chosen = 0;
+  }
   onDesigning?.();
   const planned = strategy.themeDirector.directions;
   const reserved = await reservedAreas(format, extra.campaign);
@@ -1241,9 +1251,12 @@ export async function generateFullCreative(request: FullCreativeRequest, env = p
   const planned = skeleton && follow ? await planSkeletonCreative(request, follow, skeleton, count, context, env, () => onProgress?.({ stage: 'designing' })) : null;
   const followed = planned ?? (follow ? await planFollowCreative(request.prompt, follow, count, context, env, () => onProgress?.({ stage: 'designing' }), request.facts, request.course) : null);
   const designDoc = planned?.doc;
+  // Read from the person's request only, not the campaign brief (its slogan is quoted too, but is not post copy).
+  const userText = userTextOf(request.prompt);
   const brief = followed ? followed.brief : request.engine === 'legacy'
     ? await planCreative(request.objective ? `${planningPrompt}\nObjective: ${request.objective}` : planningPrompt, format, count, context, env, request.style)
-    : await planCreativeWithEngine(planningPrompt, format, count, context, env, request.style, request.settings, () => onProgress?.({ stage: 'designing' }), { objective: request.objective, attachments: attachments.length ? attachments : undefined, campaign });
+      .then((plan) => ({ ...plan, canonicalCopy: { ...keepUserCopy(plan.canonicalCopy, userText.exact).copy, facts: plan.canonicalCopy.facts } }))
+    : await planCreativeWithEngine(planningPrompt, format, count, context, env, request.style, request.settings, () => onProgress?.({ stage: 'designing' }), { objective: request.objective, attachments: attachments.length ? attachments : undefined, campaign, userText });
   const addHashtag = () => {
     if (!campaign?.hashtag) return;
     brief.caption = withHashtag(brief.caption, campaign.hashtag);

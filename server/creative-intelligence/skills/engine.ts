@@ -21,6 +21,7 @@ import { platformDesigner } from './quality.js';
 import { captionWriter, STRATEGY_SKILLS } from './strategy.js';
 import { THEME_IDS, THEMES, themeSummary, type ThemeDefinition, type ThemeId } from './themes.js';
 import { runStage, skillVersions, type StageContent, type Zone } from './types.js';
+import type { UserText } from '../generation/user-copy.js';
 
 export const ENGINE_VERSION = 'design-engine:v1';
 
@@ -118,7 +119,7 @@ export async function userReferenceContent(files: UserReference[] = []): Promise
   return { names, content };
 }
 
-export async function planStrategy(input: { prompt: string; format: string; count: number; facts: string[]; factContext: string; settings: EngineSettings; style?: string; objective?: string; attachments?: UserReference[]; env: NodeJS.ProcessEnv }): Promise<{ decision: StrategyDecision; references: ReferenceInput[] }> {
+export async function planStrategy(input: { prompt: string; format: string; count: number; facts: string[]; factContext: string; settings: EngineSettings; style?: string; objective?: string; attachments?: UserReference[]; /** The person's own words for the post (`userTextOf`): exact lines go on it verbatim, names keep their spelling. */ userText?: UserText; env: NodeJS.ProcessEnv }): Promise<{ decision: StrategyDecision; references: ReferenceInput[] }> {
   const { refs, content } = await loadReferences(input.prompt, input.settings.referenceStrength);
   const attached = await userReferenceContent(input.attachments);
   const catalogue = THEME_IDS.filter((id) => input.settings.creativity === 'experimental' || THEMES[id].risk !== 'experimental').map((id) => themeSummary(THEMES[id])).join('\n');
@@ -130,6 +131,8 @@ export async function planStrategy(input: { prompt: string; format: string; coun
     content: [
       { type: 'input_text', text: [
         `User request: ${input.prompt}`,
+        input.userText?.exact.length ? `Exact on-image text given by the user — the copywriter uses these lines verbatim (same words, spelling and order), each once, and changes none of them: ${input.userText.exact.map((line) => `«${line}»`).join(' / ')}` : '',
+        input.userText?.keep.length ? `Names and terms the user quoted — wherever the copy uses them, spell them exactly as written: ${input.userText.keep.map((term) => `«${term}»`).join(', ')}` : '',
         input.objective ? `Objective chosen by the user (overrides what the request implies): ${input.objective}` : '',
         input.style ? `Saved template style — make direction 1 follow it closely: ${input.style}` : '',
         `Format: ${input.format}`,
