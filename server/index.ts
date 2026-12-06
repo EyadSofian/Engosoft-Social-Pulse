@@ -24,6 +24,7 @@ import { resolveFollowDesign, templateCampaign } from './creative-intelligence/g
 import { canEdit, getContent } from './workspace.js';
 import { THEME_IDS } from '../src/domain/design-engine.js';
 import { getJob, startJob, toPublicRun } from './creative-intelligence/generation/jobs.js';
+import { editRunResult, undoRunEdit } from './creative-intelligence/generation/result-edit.js';
 import { bootstrapAdmin, requirePermission, requireUser, userCan } from './auth.js';
 import { registerAuthRoutes, registerWorkspaceRoutes } from './workspace-routes.js';
 import { countTemplateUse, getTemplate, registerAiTemplateRoutes } from './ai-templates.js';
@@ -171,6 +172,24 @@ app.post('/api/ai/full-creative/:requestId/adapt',requirePermission('design.free
  if(limited(req,res))return;
  const job=startJob('adapt',req.user!.id,async(setStage)=>{await adaptFullCreative(run,parsed.data.directionId,parsed.data.format,process.env,setStage);return run;},run.requestId);
  res.status(202).json({jobId:job.id});
+});
+/** Mark-and-edit on the Create page: the painted part of a finished design is repainted as asked; nothing else changes. */
+const markEditRequest=z.object({directionId:z.string().regex(/^d\d(-[a-z0-9-]+)?$/).max(60),instruction:z.string().trim().min(3).max(600),mask:z.string().max(12_000_000).regex(/^data:image\/(png|webp);base64,/)});
+const ownRun=(req:express.Request,res:express.Response)=>{let run;try{run=loadFullCreativeRun(String(req.params.requestId));}catch{res.status(404).json({error:'التصميم غير موجود.'});return null;}if(run.request.ownerId!==req.user!.id){res.status(404).json({error:'التصميم غير موجود.'});return null;}return run;};
+app.post('/api/ai/runs/:requestId/edit',requirePermission('design.free'),requireAiBudget,async(req,res)=>{
+ if(localOnly(res))return;
+ const parsed=markEditRequest.safeParse(req.body);if(!parsed.success)return res.status(400).json({error:'حدّد الجزء اللي عايز تعدّله واكتب التعديل (3 أحرف على الأقل).'});
+ const run=ownRun(req,res);if(!run)return;
+ if(!run.results.some(r=>r.directionId===parsed.data.directionId&&r.imagePath))return res.status(404).json({error:'الصورة دي مش موجودة.'});
+ if(limited(req,res))return;
+ const drawing=Buffer.from(parsed.data.mask.slice(parsed.data.mask.indexOf(',')+1),'base64');
+ const job=startJob('edit',req.user!.id,(setStage)=>editRunResult({requestId:run.requestId,directionId:parsed.data.directionId,instruction:parsed.data.instruction,drawing,onProgress:setStage}),run.requestId);
+ res.status(202).json({jobId:job.id});
+});
+app.post('/api/ai/runs/:requestId/undo',requirePermission('design.free'),(req,res)=>{
+ const parsed=z.object({directionId:z.string().regex(/^d\d(-[a-z0-9-]+)?$/).max(60)}).safeParse(req.body);if(!parsed.success)return res.status(400).json({error:'طلب غير صالح.'});
+ const run=ownRun(req,res);if(!run)return;
+ try{res.json(toPublicRun(undoRunEdit(run.requestId,parsed.data.directionId)));}catch(error){res.status(409).json({error:error instanceof Error?error.message:'تعذّر التراجع.'});}
 });
 app.get('/api/ai/jobs/:id',(req,res)=>{const job=getJob(String(req.params.id));res.setHeader('Cache-Control','no-store');if(!job||job.ownerId!==req.user!.id)return res.status(404).json({error:'المهمة غير موجودة؛ ربما أعيد تشغيل الخادم.'});res.json(job);});
 /** Developer view of a run: every design decision, the compiled prompts, the critic and the repairs. Admins and approvers only. */

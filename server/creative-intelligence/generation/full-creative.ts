@@ -174,6 +174,10 @@ export interface FullCreativeResult {
   notes?: string[];
   /** Image-model images this design cost: the drawing plus every repair call. */
   imageCalls?: number;
+  /** Marked edits made on the Create page, oldest first: each keeps the design as it was before it, for undo. */
+  editHistory?: { imagePath: string; rawImagePath: string; instruction: string; at: string }[];
+  /** The last marked edit's check: what may need another look. */
+  editNotes?: string[];
 }
 export interface FullCreativeRun {
   requestId: string;

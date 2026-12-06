@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { AlertTriangle, BookmarkPlus, CheckCircle2, Download, FileText, Layers, Loader2, Send, Sparkles, XCircle } from 'lucide-react';
+import { AlertTriangle, BookmarkPlus, Brush, CheckCircle2, Download, FileText, Layers, Loader2, Send, Sparkles, XCircle } from 'lucide-react';
 import { ChannelIcon } from '../../components/data-display/ChannelIcon';
 import { useRouter } from '../../app/router/router';
 import { Button } from '../../components/ui/Button';
@@ -13,6 +13,7 @@ import { coveredByMain, defaultSizes, MASTER_SIZE, masterFormat, PLATFORM_FORMAT
 import { useAuth } from '../auth/AuthProvider';
 import { PublishHere } from '../publishing/PublishHere';
 import { DesignPlanPanel } from './DesignPlanPanel';
+import { MarkEditor } from './MarkEditor';
 
 const STAGES: Record<string, [string, string]> = {
   queued: ['Queued', 'في الانتظار'],
@@ -57,6 +58,8 @@ export function FullCreativeJob({ jobId, requestId, platforms, sizes, format, pr
   // Keyed "d1:instagram-story", "d2:linkedin-landscape": one adaptation per direction and size.
   const [adapting, setAdapting] = useState<Record<string, string>>({});
   const [error, setError] = useState('');
+  /** The design open in the mark-and-edit window (a direction or one of its sizes), on this page. */
+  const [editing, setEditing] = useState<string | null>(null);
   // Adaptations keep polling only while this card is on screen.
   const alive = useRef({ stopped: false });
   useEffect(() => { const signal = { stopped: false }; alive.current = signal; return () => { signal.stopped = true; }; }, []);
@@ -136,10 +139,11 @@ export function FullCreativeJob({ jobId, requestId, platforms, sizes, format, pr
           <div className="creative-job__frame" data-format={main} style={{ aspectRatio: `${MASTER_SIZE[main].width} / ${MASTER_SIZE[main].height}` }}>
             <AnimatePresence mode="wait">
               {result?.imageUrl
-                ? <motion.img key="image" src={result.imageUrl} alt={direction.name} initial={{ opacity: 0, scale: 1.04, filter: 'blur(18px)' }} animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }} />
+                ? <motion.img key="image" src={result.imageUrl} alt={direction.name} initial={{ opacity: 0, scale: 1.04, filter: 'blur(18px)' }} animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }} transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }} onClick={() => run && setEditing(id)} style={run ? { cursor: 'zoom-in' } : undefined} />
                 : result ? <motion.div key="failed" className="creative-job__missing"><XCircle size={26} /></motion.div>
                 : <motion.div key="forming" className="creative-forming" exit={{ opacity: 0 }}><span className="creative-forming__glow" /><span className="creative-forming__label">{t(STAGES[stage]?.[0] ?? '', STAGES[stage]?.[1] ?? '')}</span></motion.div>}
             </AnimatePresence>
+            {result?.imageUrl && run && <button type="button" className="creative-job__edit" onClick={() => setEditing(id)}><Brush size={15} /> {t('Edit a part', 'عدّل جزء')}</button>}
           </div>
           <div className="creative-job__body">
             {result?.imageUrl && missing.length > 0 && <div className="creative-job__sizes">
@@ -169,13 +173,18 @@ export function FullCreativeJob({ jobId, requestId, platforms, sizes, format, pr
             {made.map(({ target, result: variant }) => {
               if (!variant) return null;
               const size = `${target.width}×${target.height}`;
-              return <div key={target.key} className="creative-job__variant" data-format={target.height > target.width ? 'story' : 'landscape'}><motion.img src={variant.imageUrl} alt={size} style={{ aspectRatio: `${target.width} / ${target.height}` }} initial={{ opacity: 0, filter: 'blur(14px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} transition={{ duration: 0.8 }} /><small className="u-xs u-muted" dir="auto">{size} · {targetLabel(target)}</small><Status result={variant} />{variant.imageUrl && <a className="ui-btn ui-btn--secondary ui-btn--md" href={variant.imageUrl} download={`engosoft-${variant.directionId}.png`}><Download size={15} /> PNG {size}</a>}</div>;
+              return <div key={target.key} className="creative-job__variant" data-format={target.height > target.width ? 'story' : 'landscape'}><motion.img src={variant.imageUrl} alt={size} style={{ aspectRatio: `${target.width} / ${target.height}` }} initial={{ opacity: 0, filter: 'blur(14px)' }} animate={{ opacity: 1, filter: 'blur(0px)' }} transition={{ duration: 0.8 }} /><small className="u-xs u-muted" dir="auto">{size} · {targetLabel(target)}</small><Status result={variant} />{variant.imageUrl && <div className="creative-job__actions">{run && <Button variant="secondary" onClick={() => setEditing(variant.directionId)}><Brush size={15} /> {t('Edit a part', 'عدّل جزء')}</Button>}<a className="ui-btn ui-btn--secondary ui-btn--md" href={variant.imageUrl} download={`engosoft-${variant.directionId}.png`}><Download size={15} /> PNG {size}</a></div>}</div>;
             })}
           </div>
         </motion.article>;
       })}
     </div>
     {error && <p role="alert" className="creative-home__error">{error}</p>}
+    {editing && run && (() => {
+      const open = results.find((r) => r.directionId === editing);
+      const name = brief.directions.find((d) => editing === d.id || editing.startsWith(`${d.id}-`))?.name ?? '';
+      return open?.imageUrl ? <MarkEditor requestId={run.requestId} result={open} title={name} onRun={setRun} onClose={() => setEditing(null)} /> : null;
+    })()}
   </div>;
 }
 

@@ -7,7 +7,7 @@ import type { FullCreativeResult, FullCreativeRun, ProgressStage } from './full-
 
 export interface CreativeJob {
   id: string;
-  kind: 'generate' | 'adapt';
+  kind: 'generate' | 'adapt' | 'edit';
   ownerId: string;
   status: 'running' | 'done' | 'failed';
   /** The saved run on disk; lets the page reopen the result even after this in-memory job is gone. */
@@ -23,15 +23,20 @@ export interface CreativeJob {
 }
 
 /** What the browser receives: file names become URLs, server paths and prompts stay private. */
-export interface PublicResult extends Omit<FullCreativeResult, 'imagePath' | 'rawImagePath' | 'cleanImagePath' | 'prompt'> { imageUrl?: string }
+export interface PublicResult extends Omit<FullCreativeResult, 'imagePath' | 'rawImagePath' | 'cleanImagePath' | 'prompt' | 'editHistory'> {
+  imageUrl?: string;
+  /** Marked edits that can be undone, oldest first (what was asked and when; never the server's files). */
+  edits?: { instruction: string; at: string }[];
+}
 export interface PublicRun extends Omit<FullCreativeRun, 'results' | 'outputDir'> { results: PublicResult[] }
 
 export function toPublicRun(run: FullCreativeRun): PublicRun {
   const { outputDir: _dir, results, ...rest } = run;
   return {
     ...rest,
-    results: results.map(({ imagePath, rawImagePath: _raw, cleanImagePath: _clean, prompt: _prompt, ...result }) => ({
+    results: results.map(({ imagePath, rawImagePath: _raw, cleanImagePath: _clean, prompt: _prompt, editHistory, ...result }) => ({
       ...result, ...(imagePath ? { imageUrl: `/api/creatives/${run.requestId}/${basename(imagePath)}` } : {}),
+      ...(editHistory?.length ? { edits: editHistory.map(({ instruction, at }) => ({ instruction, at })) } : {}),
     })),
   };
 }
