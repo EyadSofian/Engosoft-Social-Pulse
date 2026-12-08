@@ -9,6 +9,7 @@ import { request } from '../social/http.js';
 import type { Credential } from '../social/types.js';
 import { GOOGLE_SCOPES, GOOGLE_SHARED_SECRET, GoogleClient, googleConfig, googleGrant, googleReference, googleSecret, type GoogleCredential } from './client.js';
 import { getSource, sourceRows } from './store.js';
+import { completeGa4Connection } from './analytics-routes.js';
 import { rowOutcome, syncGoogleSource } from './calendar-sync.js';
 import { getContent } from '../workspace.js';
 import { validatePreparedPublication } from '../social/queue.js';
@@ -48,9 +49,11 @@ export function registerGoogleCalendarRoutes(app: express.Express) {
     const cookie = readCookie(req, 'google_calendar_state');
     res.clearCookie('google_calendar_state', { httpOnly: true, secure: process.env.APP_URL?.startsWith('https:'), sameSite: 'lax', path: '/api/oauth/drive' });
     if (!equalState(state, cookie)) return res.status(400).send('Invalid OAuth state.');
-    const saved = await db.get<{ owner_id: string }>('DELETE FROM social_oauth_states WHERE hash=? AND provider=? AND expires_at>=? RETURNING owner_id', [hash(state), 'drive', Date.now()]);
+    const saved = await db.get<{ owner_id: string; mode: string | null }>('DELETE FROM social_oauth_states WHERE hash=? AND provider=? AND expires_at>=? RETURNING owner_id,mode', [hash(state), 'drive', Date.now()]);
     const user = saved ? await getUser(saved.owner_id) : undefined;
     if (!user || user.status !== 'active' || !userCan(user, 'connections.manage')) return res.status(403).send('Authorization expired.');
+    // The Google Analytics consent shares this registered callback (./analytics-routes.ts).
+    if (saved?.mode === 'ga4') return completeGa4Connection(req, res, user);
     if (req.query.error || typeof req.query.code !== 'string') return res.redirect('/calendar?google=denied');
     try {
       const config = googleConfig();

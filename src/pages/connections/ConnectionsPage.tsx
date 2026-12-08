@@ -18,6 +18,7 @@ import { channelName } from '../../i18n/labels';
 import { accountsOf } from '../../lib/analytics';
 import type { Connector, Metrics, Platform } from '../../types';
 import { PageHeader } from '../../shell/Header';
+import { Ga4Connect } from './Ga4Connect';
 import { usePageMeta } from '../../shell/ShellContext';
 
 const GUIDE: Record<Platform, { reads: [string, string]; env: string[] }> = {
@@ -27,7 +28,7 @@ const GUIDE: Record<Platform, { reads: [string, string]; env: string[] }> = {
   snapchat: { reads: ['Public Profile stories and Spotlight with views, reach, favourites and shares.', 'القصص والـSpotlight للملف العام مع المشاهدات والوصول والمفضلة والمشاركات.'], env: ['SNAP_PROFILE_ID', 'SNAP_PROFILE_ACCESS_TOKEN', 'SNAP_PROFILE_REFRESH_TOKEN', 'SNAP_CLIENT_ID', 'SNAP_CLIENT_SECRET'] },
   youtube: { reads: ['Channel videos, statistics and authorized Analytics reports.', 'فيديوهات القناة وإحصاءاتها وتقارير التحليلات المصرح بها.'], env: ['YOUTUBE_CLIENT_ID','YOUTUBE_CLIENT_SECRET','YOUTUBE_REDIRECT_URI'] },
   linkedin: { reads: ['Organization posts and available performance metrics through Zernio.', 'منشورات صفحة الشركة وإحصاءات الأداء المتاحة عبر Zernio.'], env: [] },
-  website: { reads: ['Daily website views and per-page performance for the last 90 days (GA4).', 'مشاهدات الموقع اليومية وأداء كل صفحة لآخر 90 يومًا (GA4).'], env: ['GA4_PROPERTY_ID', 'GOOGLE_ANALYTICS_CLIENT_ID', 'GOOGLE_ANALYTICS_CLIENT_SECRET', 'GOOGLE_ANALYTICS_REFRESH_TOKEN'] },
+  website: { reads: ['Daily website views and per-page performance for the last 90 days (GA4). Connect it with «Connect Google Analytics» above; the variables below are an optional alternative and win when all four are set.', 'مشاهدات الموقع اليومية وأداء كل صفحة لآخر 90 يومًا (GA4). اربطه بزر «ربط Google Analytics» فوق؛ المتغيرات دي بديل اختياري، ولو اتحطت الأربعة هي اللي بتتقري.'], env: ['GA4_PROPERTY_ID', 'GOOGLE_ANALYTICS_CLIENT_ID', 'GOOGLE_ANALYTICS_CLIENT_SECRET', 'GOOGLE_ANALYTICS_REFRESH_TOKEN'] },
 };
 
 const METRIC_NAMES: { key: keyof Metrics; en: string; ar: string }[] = [
@@ -40,6 +41,15 @@ const METRIC_NAMES: { key: keyof Metrics; en: string; ar: string }[] = [
   { key: 'saves', en: 'Saves', ar: 'الحفظ' },
   { key: 'clicks', en: 'Clicks', ar: 'النقرات' },
 ];
+
+/** Where the Google Analytics consent lands (?ga4=<result>). */
+const GA4_RESULT: Record<string, ['success' | 'error', string, string]> = {
+  connected: ['success', 'Google Analytics connected and the website synced.', 'تم ربط Google Analytics ومزامنة الموقع.'],
+  choose: ['success', 'Google Analytics connected. Choose the website’s property on the Website card.', 'تم ربط Google Analytics. اختار property الموقع من كارت الموقع.'],
+  no_property: ['error', 'That Google account sees no GA4 property.', 'حساب Google ده مش شايف أي GA4 property.'],
+  denied: ['error', 'Google Analytics access was not granted.', 'لم يُمنح إذن Google Analytics.'],
+  failed: ['error', 'Could not complete the Google Analytics connection.', 'تعذّر إكمال ربط Google Analytics.'],
+};
 
 const TIKTOK_RESULT: Record<string, ['success' | 'error', string, string]> = {
   connected: ['success', 'TikTok connected and synced.', 'تم ربط TikTok ومزامنته.'],
@@ -69,6 +79,14 @@ export function ConnectionsPage() {
     if (result) toast[result[0]](t(result[1], result[2]));
     setQuery({ tiktok: null });
   }, [tiktok, toast, t, setQuery]);
+
+  const ga4 = query.get('ga4');
+  useEffect(() => {
+    if (!ga4) return;
+    const result = GA4_RESULT[ga4];
+    if (result) toast[result[0]](t(result[1], result[2]));
+    setQuery({ ga4: null });
+  }, [ga4, toast, t, setQuery]);
 
   const manage = can('connections.manage');
   return (
@@ -176,6 +194,7 @@ function ConnectorCard({ connector, manage, connection, onReload }: { connector:
               )}
             </div>
           )}
+          {website && manage && <Ga4Connect onChanged={onReload} />}
           <details className="connector__guide">
             <summary>{t('What it reads and how it is set up', 'ماذا يقرأ وكيف يُعد')}</summary>
             <p className="u-sm">{t(...guide.reads)}</p>
