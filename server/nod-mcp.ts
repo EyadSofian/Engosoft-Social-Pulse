@@ -216,7 +216,9 @@ const websiteTool: Tool = {
     need(ctx, 'analytics.view');
     const w = windowFrom(args, 30);
     const top = optInt(args, 'topPages', 10, 50);
-    const [daily, pages] = await Promise.all([getWebsiteDaily(), getWebsitePages()]);
+    const [daily, pages, connectors] = await Promise.all([getWebsiteDaily(), getWebsitePages(), getConnectorStatuses()]);
+    // Say why there may be no days: «not connected» is a different answer from «no visits».
+    const connector = (connectors as { platform: string; status: string; message: string; lastSuccessAt: string | null }[]).find((c) => c.platform === 'website');
     const days = (daily as { date: string; views: number; sessions: number; engagedSessions: number }[]).filter((d) => d.date >= w.from && d.date <= w.to);
     const totals = new Map<string, { path: string; title: string; views: number; activeUsers: number }>();
     for (const page of pages as { date: string; path: string; title: string; views: number; activeUsers: number }[]) {
@@ -232,6 +234,7 @@ const websiteTool: Tool = {
       sessions: sum(days.map((d) => d.sessions)),
       daily: days,
       topPages: [...totals.values()].sort((a, b) => b.views - a.views).slice(0, top),
+      source: connector ? { status: connector.status, message: connector.message, lastSuccessAt: connector.lastSuccessAt } : { status: 'needs_setup', message: 'Google Analytics has never synced.', lastSuccessAt: null },
     };
   },
 };
