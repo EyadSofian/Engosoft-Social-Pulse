@@ -806,7 +806,109 @@ const banner: Builder = (c, surface) => {
   return c.svg(bg);
 };
 
-const BUILDERS: Record<string, Builder> = { 'brand-headline': headline, 'brand-instructor': instructor, 'brand-photo-card': photoCard, 'brand-cutout': cutout, 'brand-offer': offer, 'brand-carousel': carousel, 'brand-campaign-offer': campaignOffer };
+/**
+ * Certificate congratulations: the person's real photo in a rounded card, the congratulations line in a deep-blue
+ * panel, the achievement large, the real certificate as a tilted card with a soft shadow, a warm line and a closing
+ * wish with an orange underline. The template's own logo kit (the older «ENGO | SOFT» lockup) sits top-left.
+ */
+/** Width over height of a certificate or score report (A4 portrait, with its white border). */
+const DOC = 0.74;
+const certificate: Builder = (c, surface) => {
+  const dark = surface === 'blue';
+  const bg = background(c, surface, 'waves');
+  const wide = c.ratio > 1.15;
+  // The template's logo kit in the artwork that suits the surface.
+  const kit = templateKit(c.input.template), file = kitFile(kit, { onDark: dark });
+  const lw = Math.min(maxDrawWidth(kit, file), Math.round((c.story ? 0.3 : wide ? 0.18 : 0.26) * (wide ? Math.min(c.W, c.H * 1.4) : c.W)));
+  const lh = lw / file.ratio;
+  const ltop = c.story ? Math.max(Math.round(c.H * 0.06), c.safe.top * 0.4) : Math.max(c.m * 0.85, c.safe.top + c.m * 0.5);
+  c.image(file.src, Math.max(c.m, c.safe.left + c.m * 0.5), ltop, lw, lh, 'xMidYMid meet');
+  const headline = c.value('headline'), achievement = c.value('achievement'), message = c.value('message'), closing = c.value('closing');
+  const person = c.value('personPhoto'), paper = c.value('certificate');
+  const hs = c.style(headline, 800, C.white), as = c.style(achievement, 800, dark ? C.white : C.deep);
+  const ms = c.style(message, 500, dark ? '#E5ECFF' : C.grey), cs = c.style(closing, 700, dark ? C.white : C.blue);
+  const shadow = c.id('shadow');
+  c.defs.push(`<filter id="${shadow}" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="${n(10 * c.s)}" stdDeviation="${n(14 * c.s)}" flood-color="#001BB7" flood-opacity="0.28"/></filter>`);
+  /** The congratulations line in a rounded deep-blue panel; returns its bottom. */
+  const panel = (x0: number, x1: number, top: number, max: number, align: 'start' | 'center') => {
+    const pad = max * 0.42;
+    const f = c.fit(headline, hs, { maxWidth: x1 - x0 - pad * 2, maxLines: 2, max, leading: hs.rtl ? 1.25 : 1.05 });
+    const w = f.width + pad * 2, h = f.height + pad * 1.3;
+    const bx = align === 'center' ? (x0 + x1 - w) / 2 : hs.rtl ? x1 - w : x0;
+    c.body.push(`<rect x="${n(bx)}" y="${n(top)}" width="${n(w)}" height="${n(h)}" rx="${n(h * 0.28)}" fill="${C.deep}"/>`);
+    c.text(f, hs, align === 'center' ? bx + w / 2 : hs.rtl ? bx + w - pad : bx + pad, top + pad * 0.62, align);
+    return top + h;
+  };
+  /** The real certificate as a slightly tilted white card with a shadow. */
+  const card = (x: number, y: number, w: number, h: number) => {
+    if (!paper) return;
+    const cx = x + w / 2, cy = y + h / 2;
+    c.body.push(`<g transform="rotate(-4 ${n(cx)} ${n(cy)})"><rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
+    c.image(paper, x + w * 0.04, y + h * 0.03, w * 0.92, h * 0.94, 'xMidYMid meet');
+    c.body.push('</g>');
+  };
+  const portrait = (x: number, y: number, w: number, h: number) => {
+    if (!person) return;
+    c.body.push(`<rect x="${n(x - 8 * c.s)}" y="${n(y - 8 * c.s)}" width="${n(w + 16 * c.s)}" height="${n(h + 16 * c.s)}" rx="${n(Math.min(w, h) * 0.14)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
+    c.image(person, x, y, w, h, 'xMidYMin slice', roundedClip(c, x, y, w, h, Math.min(w, h) * 0.12));
+  };
+  /** The closing wish with a short orange underline; returns its bottom. */
+  const wish = (x: number, top: number, maxWidth: number, max: number, align: 'start' | 'center') => {
+    if (!closing) return top;
+    const f = c.fit(closing, cs, { maxWidth, maxLines: 1, max });
+    c.text(f, cs, x, top, align);
+    const uw = Math.min(f.width, maxWidth) * 0.7, ux = align === 'center' ? x - uw / 2 : cs.rtl ? x - uw : x;
+    c.body.push(`<rect x="${n(ux)}" y="${n(top + f.height + f.size * 0.25)}" width="${n(uw)}" height="${n(Math.max(3, 6 * c.s))}" rx="${n(3 * c.s)}" fill="${C.orange}"/>`);
+    return top + f.height + f.size * 0.25 + 6 * c.s;
+  };
+  if (wide) {
+    // Photo and certificate on the left half, the words on the right half.
+    const top = ltop + lh + c.m * 0.5, bottom = c.H - Math.max(c.m, c.safe.bottom + c.m * 0.5);
+    const split = c.W * 0.48;
+    const ph = (bottom - top) * 0.82, pw = Math.min(ph * 0.85, split * 0.5);
+    portrait(c.m * 1.2, top, pw, ph);
+    const chh = Math.min((bottom - top) * 0.78, (split - c.m * 1.2 - pw * 0.55) / DOC), cw = chh * DOC;
+    card(c.m * 1.2 + pw * 0.62, bottom - chh, cw, chh);
+    const x0 = split + c.m * 0.4, x1 = c.W - Math.max(c.m * 1.2, c.safe.right + c.m * 0.5);
+    let y = top;
+    y = panel(x0, x1, y, 58 * c.s, 'start') + c.m * 0.4;
+    const af = c.fit(achievement, as, { maxWidth: x1 - x0, maxLines: 2, max: 64 * c.s, leading: as.rtl ? 1.3 : 1.1 });
+    c.text(af, as, c.edge(as, x0, x1), y); y += af.height + c.m * 0.4;
+    const mf = c.fit(message, ms, { maxWidth: x1 - x0, maxLines: 2, max: 28 * c.s, leading: ms.rtl ? 1.5 : 1.3 });
+    if (message) { c.text(mf, ms, c.edge(ms, x0, x1), y); y += mf.height + c.m * 0.4; }
+    wish(c.edge(cs, x0, x1), Math.min(y, bottom - 40 * c.s), x1 - x0, 34 * c.s, 'start');
+    return c.svg(bg);
+  }
+  // Square, 4:5 and story: words on top, photo and certificate side by side, the warm line and the wish below.
+  const x0 = Math.max(c.m * 1.1, c.safe.left + c.m * 0.5), x1 = c.W - Math.max(c.m * 1.1, c.safe.right + c.m * 0.5), cx = c.W / 2;
+  const bottom = c.story ? c.H - Math.max(c.H * 0.08, c.safe.bottom + c.m * 0.4) : c.H - Math.max(c.m * 0.9, c.safe.bottom + c.m * 0.5);
+  const k = c.story ? 1.15 : 1;
+  let y = ltop + lh + c.m * 0.55;
+  y = panel(x0, x1, y, 62 * c.s * k, 'center') + c.m * 0.35;
+  const af = c.fit(achievement, as, { maxWidth: x1 - x0, maxLines: 2, max: 60 * c.s * k, leading: as.rtl ? 1.3 : 1.1 });
+  c.text(af, as, cx, y, 'center'); y += af.height + c.m * 0.5;
+  const mf = c.fit(message, ms, { maxWidth: (x1 - x0) * 0.92, maxLines: 2, max: 28 * c.s * k, leading: ms.rtl ? 1.5 : 1.3 });
+  const cf = closing ? c.fit(closing, cs, { maxWidth: x1 - x0, maxLines: 1, max: 36 * c.s * k }) : null;
+  const under = (message ? mf.height + c.m * 0.35 : 0) + (cf ? cf.height + cf.size * 0.25 + 6 * c.s + c.m * 0.2 : 0);
+  // The photo and the certificate share one row at the same height, as large as the room allows; the spare height
+  // is shared around the row instead of being left at the bottom.
+  const gap = c.m * 0.45, room = Math.max(c.H * 0.14, bottom - y - under - c.m * 0.5);
+  const ph = Math.min(room, (x1 - x0 - gap) / (0.85 + DOC)), pw = ph * 0.85, cw = ph * DOC;
+  const spare = Math.max(0, room - ph);
+  y += spare * 0.45;
+  const rowW = pw + gap + cw, rx = cx - rowW / 2;
+  // Right to left the person leads from the right; in English from the left.
+  const rtl = hs.rtl;
+  portrait(rtl ? rx + rowW - pw : rx, y, pw, ph);
+  card(rtl ? rx : rx + pw + gap, y, cw, ph);
+  // The tilted certificate reaches a little below the row.
+  y += ph + cw * 0.05 + c.m * 0.45 + spare * 0.2;
+  if (message) { c.text(mf, ms, cx, y, 'center'); y += mf.height + c.m * 0.35; }
+  wish(cx, y, x1 - x0, 36 * c.s * k, 'center');
+  return c.svg(bg);
+};
+
+const BUILDERS: Record<string, Builder> = { 'brand-headline': headline, 'brand-instructor': instructor, 'brand-photo-card': photoCard, 'brand-cutout': cutout, 'brand-offer': offer, 'brand-carousel': carousel, 'brand-campaign-offer': campaignOffer, 'brand-certificate': certificate };
 
 /** The SVG of a brand template at one canvas. */
 export function layoutBrandTemplate(input: LayoutInput): string {

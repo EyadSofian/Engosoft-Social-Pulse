@@ -15,9 +15,10 @@ export type BrandInputType = 'text' | 'multiline' | 'photo';
  * What a photo input shows, which decides how AI may help: `person` is a real, named person (an instructor, a
  * speaker): AI never invents it, it has to be uploaded. `model` is an unnamed person and `scene` a place or object:
  * AI can draw them when nothing is uploaded. `artwork` is a campaign file (a stamp, a hashtag): shown whole, never
- * drawn by AI. `cutout` photos look best with a transparent background.
+ * drawn by AI. `document` is a real paper (a certificate, a score report): uploaded, shown as it is, never drawn or
+ * retyped. `cutout` photos look best with a transparent background.
  */
-export type BrandPhotoKind = 'person' | 'model' | 'scene' | 'artwork';
+export type BrandPhotoKind = 'person' | 'model' | 'scene' | 'artwork' | 'document';
 
 export interface BrandInput {
   key: string;
@@ -174,6 +175,24 @@ export const BRAND_TEMPLATES: BrandTemplate[] = [
       { key: 'instead', type: 'text', label: t('كلمة «بدل»', 'Word for «instead of»'), maxChars: 10, sample: t('بـــدل', 'instead of') },
       { key: 'oldPrice', type: 'text', label: t('السعر القديم', 'Old price'), fact: true, maxChars: 10, sample: t('1,400', '1,400') },
       { key: 'hashtag', type: 'photo', label: t('هاشتاج الحملة', 'Campaign hashtag'), hint: t('PNG بخلفية شفافة (اختياري)', 'A PNG with a transparent background (optional)'), photo: { kind: 'artwork', aspect: 2.6 }, sample: t('/brand-references/campaign-5050-hashtag.png', '/brand-references/campaign-5050-hashtag.png'), place: { x: 0.7, y: 0.895, width: 0.27, height: 0.09 }, says: '#جمعة_تغير_مسارك' },
+    ],
+  },
+  {
+    id: 'brand-certificate',
+    name: t('تهنئة باجتياز شهادة', 'Certificate congratulations'),
+    description: t('تهنئة متدرب اجتاز شهادة: صورته الحقيقية، والشهادة نفسها كإثبات، واسم الشهادة والجهة كبير، باللوجو القديم.', 'Congratulations to a trainee who passed a certification: their real photo, the certificate itself as proof and the certification large, with the older logo.'),
+    kind: 'graduation',
+    references: { light: REF('certificate-light'), blue: REF('certificate-blue') },
+    surfaces: ['light', 'blue'],
+    brief: 'Achievement post: a congratulations line with the person\'s name, the achievement (the certification and the body that grants it, «CFM من IFMA»), one or two warm lines of pride from Engosoft and a short closing wish; the person\'s real photo leads and the real certificate is shown as proof.',
+    logo: { kit: 'engo-soft-old', place: { x: 0.045, y: 0.04, width: 0.24, height: 0.08 } },
+    inputs: [
+      { key: 'headline', type: 'text', label: t('سطر التهنئة بالاسم', 'Congratulations with the name'), hint: t('مثل: تهانينا للأستاذ محمد', 'e.g. Congratulations, Mohamed'), required: true, fact: true, maxChars: 34, sample: t('تهانينا للمهندس أحمد', 'Congratulations, Ahmed') },
+      { key: 'achievement', type: 'text', label: t('الإنجاز', 'Achievement'), hint: t('الشهادة والجهة، مثل: على اجتياز اختبار شهادة CFM من IFMA بنجاح!', 'The certification and its body'), required: true, fact: true, maxChars: 60, sample: t('على اجتياز اختبار شهادة PMP من PMI بنجاح!', 'On passing the PMP exam from PMI!') },
+      { key: 'personPhoto', type: 'photo', label: t('صورة الشخص', 'Photo of the person'), hint: t('ارفع صورته الحقيقية: الوش مش بيتغير', 'Upload their real photo: the face is kept'), required: true, photo: { kind: 'person', aspect: 0.9 }, sample: t('/post-assets/instructor.jpg', '/post-assets/instructor.jpg') },
+      { key: 'certificate', type: 'photo', label: t('صورة الشهادة', 'Certificate'), hint: t('ارفع الشهادة أو نتيجة الاختبار زي ما هي', 'Upload the certificate or score report as it is'), required: true, photo: { kind: 'document', aspect: 1.35 }, sample: t('/post-assets/certificate-sample.jpg', '/post-assets/certificate-sample.jpg') },
+      { key: 'message', type: 'multiline', label: t('رسالة الفخر', 'Message of pride'), ai: true, maxChars: 110, sample: t('فخورين بإنجازك، وسعداء بكون إنجوسوفت جزءًا من رحلتك المهنية.', 'Proud of your achievement, and glad Engosoft was part of your journey.') },
+      { key: 'closing', type: 'text', label: t('أمنية ختامية', 'Closing wish'), ai: true, maxChars: 30, sample: t('مزيد من النجاح دائمًا', 'More success, always') },
     ],
   },
   {
