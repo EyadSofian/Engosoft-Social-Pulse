@@ -128,3 +128,13 @@ test('every idea of the certificate template lays out at every size; the logo is
     }
   }
 });
+
+test('a certificate post without the person\'s photo centres the certificate', () => {
+  const template = brandTemplate('brand-certificate')!;
+  assert.equal(template.inputs.find((i) => i.key === 'personPhoto')?.required, undefined, 'the photo is optional');
+  const svg = layoutBrandTemplate({ template, surface: 'blue', measure, values: { ...brandSamples(template, 'ar'), personPhoto: '' }, canvas: { width: 1080, height: 1350 } });
+  const m = /<image href="\/post-assets\/certificate-sample\.jpg" x="([\d.]+)" y="[\d.]+" width="([\d.]+)"/.exec(svg)!;
+  const centre = Number(m[1]) + Number(m[2]) / 2;
+  assert.ok(Math.abs(centre - 540) < 6, `certificate centred (${centre})`);
+  assert.ok(!svg.includes('instructor.jpg'));
+});

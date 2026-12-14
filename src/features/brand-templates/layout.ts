@@ -1097,7 +1097,8 @@ const certificate: Builder = (c, surface) => {
   const under = (message ? mf.height + c.m * 0.35 : 0) + (cf ? cf.height + cf.size * 0.25 + 6 * c.s + c.m * 0.2 : 0);
   // The certificate leads the row (it is the proof), as tall as the room allows; the person's photo is smaller beside
   // it, centred on it. The spare height is shared around the row instead of being left at the bottom.
-  const P = 0.72, gap = c.m * 0.6, room = Math.max(c.H * 0.14, bottom - y - under - c.m * 0.85);
+  // Without a photo of the person the certificate stands alone in the middle.
+  const P = person ? 0.72 : 0, gap = person ? c.m * 0.6 : 0, room = Math.max(c.H * 0.14, bottom - y - under - c.m * 0.85);
   // A little width is kept back for the certificate's tilt, so its corner stays inside the margin.
   const ch = Math.min(room, ((x1 - x0) * 0.93 - gap) / (DOC + P * 0.85)), cw = ch * DOC, ph = ch * P, pw = ph * 0.85;
   const spare = Math.max(0, room - ch);
