@@ -788,7 +788,7 @@ export async function produceDirection(input: {
   try {
     const planned = direction.engine?.design;
     const context = following
-      ? `Canvas: ${spec.label} A post redrawn from a design the user picked (${direction.name}), with exactly these text blocks: ${blocks.map((b) => `${b.role}: «${b.text}»`).join('; ')}. Arabic right-to-left layout; line breaks within a block are a design choice. The official logo${artworks.length ? ' and the campaign artwork are' : ' is'} added afterwards.${given.length ? ` Photos the person gave, shown as they are: ${given.map((p) => `${p.label} (${p.kind})`).join(', ')}.${given.some((p) => p.kind === 'document') ? ' The small printed text inside a shown document (a certificate or score report) belongs to that document: it is expected, not extra copy.' : ''}` : ''}`
+      ? `Canvas: ${spec.label} A post redrawn from a design the user picked (${direction.name}), with exactly these text blocks: ${blocks.map((b) => `${b.role}: «${b.text}»`).join('; ')}. Arabic right-to-left layout; line breaks within a block are a design choice. The official logo${artworks.length ? ' and the campaign artwork are' : ' is'} added afterwards.${given.length ? ` Photos the person gave, shown as they are: ${given.map((p) => `${p.label} (${p.kind})`).join(', ')}.${given.some((p) => p.kind === 'document') ? ' The small printed text inside a shown document (a certificate or score report) belongs to that document: it is expected, not extra copy. List each shown document in subjects with the label "document" and a box around the whole sheet.' : ''}` : ''}`
       : `Canvas: ${spec.label} ${direction.name}: ${direction.concept} Copy: ${JSON.stringify(brief.canonicalCopy)}. Arabic right-to-left layout: a left-pointing arrow on the CTA is intended. Line breaks within the headline are a design choice.${planned ? ` Planned design — theme ${direction.theme}; first focal point: ${planned.layoutDesigner.primaryFocalPoint}; then ${planned.layoutDesigner.secondaryFocalPoint}; reading path ${planned.layoutDesigner.visualFlow}; headline lines ${JSON.stringify(planned.typographyDirector.headlineLines)}; lighting ${planned.lightingDirector.setup}, key ${planned.lightingDirector.keyDirection}; colour ${planned.colorDirector.harmony}.` : ''}`;
     progress('inspecting');
     const approvedCopy = approvedStrings(brief.canonicalCopy);
@@ -915,7 +915,8 @@ export async function produceDirection(input: {
       problems.push(...(brief.follow?.notes ?? []));
       // Words of the old design the redraw kept, or words nobody asked for. The logo and the artwork are not ours to check.
       const allowed = [...approvedCopy, ...(input.follow?.artworks ?? []).map((a) => a.says), 'ENGO SOFT Engosoft www.engosoft.com'];
-      const stray = strayTexts(inspection.texts, allowed);
+      // A certificate the person gave carries its own print (PASS, the exam name, the date): that is the document, not stray copy.
+      const stray = strayTexts(given.some((p) => p.kind === 'document') ? outsideDocuments(inspection.texts, inspection.subjects) : inspection.texts, allowed);
       if (stray.length) problems.push(`Words in the image that are not in the post: ${stray.slice(0, 4).map((t) => `«${t.slice(0, 40)}»`).join(', ')}`);
     }
     // The critic's taste is advice, not a reason to hold the post back.
@@ -983,6 +984,20 @@ const foldText = (value: string) => value.normalize('NFKC')
  * Text the critic read that is none of ours: letters or fake writing the image model drew anyway. Text is ours
  * when its words are approved copy AND it sits where the copy was set — a 3D «CFM» in the scene is still stray.
  */
+/** A subject the inspector labelled as a document the person gave (a certificate, a score report). */
+export const DOCUMENT_SUBJECT = /document|certificate|score report|diploma|letter|شهادة|مستند/i;
+type Box = { x: number; y: number; width: number; height: number };
+/** The texts whose centre is not on a shown document: what is printed on the person's certificate is not post copy. */
+export function outsideDocuments<T extends { box: Box }>(texts: T[], subjects: { label: string; box: Box }[]): T[] {
+  const sheets = subjects.filter((s) => DOCUMENT_SUBJECT.test(s.label)).map((s) => s.box);
+  if (!sheets.length) return texts;
+  const pad = 0.015;
+  return texts.filter(({ box }) => {
+    const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+    return !sheets.some((d) => cx >= d.x - pad && cx <= d.x + d.width + pad && cy >= d.y - pad && cy <= d.y + d.height + pad);
+  });
+}
+
 export function strayTexts(read: (string | { text: string; box?: { x: number; y: number; width: number; height: number } })[], approved: string[], placed: { x: number; y: number; width: number; height: number }[] = [], canvas?: { width: number; height: number }): string[] {
   const ours = new Set(approved.flatMap((a) => foldText(a).split(' ')).filter(Boolean));
   const inPlaced = (box: { x: number; y: number; width: number; height: number }) => {

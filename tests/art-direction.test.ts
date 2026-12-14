@@ -167,3 +167,16 @@ test('an uploaded reference is drawn in the Engosoft palette, not its own colour
   assert.match(prompt, /do not copy its layout, its colours or its weaknesses/);
   assert.match(prompt, /orange #FF6600 as the one accent/);
 });
+
+test('words printed on the certificate the person gave are not counted as stray copy; words beside it still are', async () => {
+  const { outsideDocuments } = await import('../server/creative-intelligence/generation/full-creative');
+  const texts = [
+    { text: 'PASS', box: { x: 0.8, y: 0.58, width: 0.08, height: 0.04 } },
+    { text: 'Certified Facility Manager Exam', box: { x: 0.52, y: 0.67, width: 0.2, height: 0.02 } },
+    { text: 'تهانينا للأستاذ محمد', box: { x: 0.4, y: 0.15, width: 0.5, height: 0.08 } },
+    { text: 'Extra slogan', box: { x: 0.05, y: 0.9, width: 0.2, height: 0.03 } },
+  ];
+  const kept = outsideDocuments(texts, [{ label: 'document', box: { x: 0.46, y: 0.49, width: 0.5, height: 0.42 } }, { label: 'person', box: { x: 0.07, y: 0.15, width: 0.32, height: 0.4 } }]);
+  assert.deepEqual(kept.map((t) => t.text), ['تهانينا للأستاذ محمد', 'Extra slogan']);
+  assert.equal(outsideDocuments(texts, []).length, 4, 'no document found: every word is checked');
+});
