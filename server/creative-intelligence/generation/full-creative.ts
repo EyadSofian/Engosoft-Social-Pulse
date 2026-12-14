@@ -30,7 +30,7 @@ import { houseReferences, referencePrompt } from './house-references.js';
 import { finishOf, produceSkeleton, skeletonFor, skeletonTemplate, withPhotos } from './skeleton.js';
 import { fillTemplateValues } from './template-fill.js';
 import { designDocFromTemplate, designWords, type DesignDoc } from '../../../src/domain/design-doc.js';
-import { brandTemplate, type BrandTemplate } from '../../../src/domain/brand-templates.js';
+import { brandTemplate, designSettingsOf, type BrandTemplate } from '../../../src/domain/brand-templates.js';
 import { clearArtworkSpots, clearBoxes, followDesignPrompt, followImage, followPhotoImages, followPrompt, placeArtworks, placeOwnLogo, sameShape, type FollowDesign } from './follow-design.js';
 import { approachFor, ART_APPROACHES, evolveDesignPrompt, planArtDirection, type ArtDirection } from './art-direction.js';
 import { TYPE_HIERARCHY, typeStyle } from './type-hierarchy.js';
@@ -1206,7 +1206,7 @@ export async function planSkeletonCreative(request: FullCreativeRequest, follow:
   const filled = await fillTemplateValues(template, { prompt: request.prompt, facts: facts.join('\n'), course: request.course, surface, careful: true }, env);
   onDesigning?.();
   // The design's campaign files (stamp, hashtag) stay as they are; the person's own photos go in their fields.
-  const values = { ...filled.values, ...Object.fromEntries(template.inputs.filter((i) => i.photo?.kind === 'artwork').map((i) => [i.key, i.sample.ar])), ...(await givenPhotoValues(template, follow)) };
+  const values = { ...filled.values, ...Object.fromEntries(template.inputs.filter((i) => i.photo?.kind === 'artwork').map((i) => [i.key, i.sample.ar])), ...designSettingsOf(template, follow.settings ?? {}), ...(await givenPhotoValues(template, follow)) };
   const designed = designDocFromTemplate(template, values, follow.surfacePicked ? surface : filled.surface);
   // The logo picked on the Create page replaces the design's own on every size.
   const doc: DesignDoc = request.logoKit ? { ...designed, logo: { ...designed.logo, kit: request.logoKit } } : designed;
@@ -1237,7 +1237,7 @@ export async function produceSkeletonDirection(input: { provider: CreativeImageP
   const rawImagePath = resolve(dir, `${direction.id}-raw.png`);
   const template = doc.source.kind === 'template' ? brandTemplate(doc.source.templateId) : undefined;
   const out = await produceSkeleton({
-    doc, provider: input.provider, quality: input.quality, env: input.env, topic: input.topic, finish: finishOf(template, input.env) ?? undefined,
+    doc, provider: input.provider, quality: input.quality, env: input.env, topic: input.topic, finish: finishOf(template, input.env, doc.settings) ?? undefined,
     canvas: { width: spec.output.width, height: spec.output.height, safe: spec.safeArea, label: spec.label, generation: spec.generation },
     // Saved the moment it arrives (as the drawing and as the base until the design is done): a paid image survives
     // whatever happens after, and a restart finds its photos.

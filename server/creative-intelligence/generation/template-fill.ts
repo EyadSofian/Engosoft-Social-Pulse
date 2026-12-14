@@ -4,15 +4,15 @@
  * the template screen (`/api/brand-templates/fill`) and by the skeleton path of the AI designer.
  */
 import { openAIJson } from './provider.js';
-import type { BrandSurface, BrandTemplate } from '../../../src/domain/brand-templates.js';
+import { DESIGN_SETTINGS, type BrandSurface, type BrandTemplate } from '../../../src/domain/brand-templates.js';
 
 const textModel = (env: NodeJS.ProcessEnv) => env.OPENAI_CAPTION_MODEL?.trim() || env.OPENAI_TEXT_MODEL?.trim() || 'gpt-4.1-mini';
 
 /** Every input the one design request fills: all words and facts. Photos are uploaded or drawn, never written. */
-export const fillableInputs = (template: BrandTemplate) => template.inputs.filter((input) => input.type !== 'photo');
+export const fillableInputs = (template: BrandTemplate) => template.inputs.filter((input) => input.type !== 'photo' && !DESIGN_SETTINGS.includes(input.key));
 
 /** Inputs with a fixed set of values, so the model picks one instead of writing text. */
-export const CHOICES: Record<string, string[]> = { labelColor: ['blue', 'orange'], photoFrame: ['rounded', 'circle', 'arch', 'wave', 'offset'], postStyle: ['classic', 'band', 'badge', 'proof', 'card', 'type'] };
+export const CHOICES: Record<string, string[]> = { labelColor: ['blue', 'orange'], };
 
 export function fillInstructions(template: BrandTemplate, language: 'ar' | 'en') {
   const fields = fillableInputs(template).map((input) => {

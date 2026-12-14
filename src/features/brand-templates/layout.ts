@@ -822,20 +822,25 @@ const banner: Builder = (c, surface) => {
 /** Width over height of a certificate or score report (A4 portrait, with its white border). */
 const DOC = 0.74;
 const certificate: Builder = (c, surface) => {
-  const dark = surface === 'blue';
-  const bg = background(c, surface, 'waves');
+  // The brand background (blue with faint arcs, set in code) unless the person chose one painted by AI.
+  const brandBg = c.input.template.inputs.some((i) => i.key === 'backgroundStyle') && (c.value('backgroundStyle') || 'brand') === 'brand';
+  const dark = surface === 'blue' || brandBg;
+  const bg = brandBg ? heroBackground(c) : background(c, surface, 'waves');
   const wide = c.ratio > 1.15;
   const shadow = c.id('shadow');
   c.defs.push(`<filter id="${shadow}" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="${n(10 * c.s)}" stdDeviation="${n(14 * c.s)}" flood-color="#001BB7" flood-opacity="0.28"/></filter>`);
   // The logo sits on a white tab that runs in from the left edge, in its blue artwork: it reads on any background
   // the AI paints (a light blur, deep blue, glass), which the bare logo did not.
-  const kit = templateKit(c.input.template), file = kitFile(kit, { onDark: false });
+  // On the brand blue the logo is the white artwork, bare as in the brand posts.
+  const kit = templateKit(c.input.template), file = kitFile(kit, { onDark: brandBg });
   const lw = Math.min(maxDrawWidth(kit, file), Math.round((c.story ? 0.26 : wide ? 0.16 : 0.22) * (wide ? Math.min(c.W, c.H * 1.4) : c.W)));
   const lh = lw / file.ratio;
   const ltop = c.story ? Math.max(Math.round(c.H * 0.06), c.safe.top * 0.4) : Math.max(c.m * 0.85, c.safe.top + c.m * 0.5);
   const lx = Math.max(c.m, c.safe.left + c.m * 0.5), pad = lh * 0.28;
-  c.body.push(`<rect x="${n(-lh)}" y="${n(ltop - pad)}" width="${n(lx + lw + pad * 1.6 + lh)}" height="${n(lh + pad * 2)}" rx="${n((lh + pad * 2) * 0.32)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
+  if (!brandBg) c.body.push(`<rect x="${n(-lh)}" y="${n(ltop - pad)}" width="${n(lx + lw + pad * 1.6 + lh)}" height="${n(lh + pad * 2)}" rx="${n((lh + pad * 2) * 0.32)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
   c.image(file.src, lx, ltop, lw, lh, 'xMidYMid meet');
+  // The series tag on the other side of the top, level with the logo.
+  tagPill(c, c.value('tag'), c.W - Math.max(c.m, c.safe.right + c.m * 0.5), 'right', ltop + lh / 2, brandBg || surface === 'blue');
   const headline = c.value('headline'), achievement = c.value('achievement'), message = c.value('message'), closing = c.value('closing');
   const person = c.value('personPhoto'), paper = c.value('certificate');
   // One family per script (Almarai for Arabic), and the brand weights: only the congratulations line is heavy, the
@@ -1109,6 +1114,30 @@ const certificate: Builder = (c, surface) => {
   return c.svg(bg);
 };
 
+/** The Engosoft hero background: brand blue in a soft diagonal gradient with two faint arcs from the left. */
+function heroBackground(c: Ctx): string {
+  const { W, H } = c, g = c.id('heroBg'), R = Math.max(W, H);
+  c.defs.push(`<linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A45F5"/><stop offset="1" stop-color="#0636D2"/></linearGradient>`);
+  return `<rect width="${W}" height="${H}" fill="url(#${g})"/><circle cx="${n(-R * 0.12)}" cy="${n(H * 0.62)}" r="${n(R * 0.42)}" fill="none" stroke="#2C61FF" stroke-width="${n(2 * c.s)}"/><circle cx="${n(-R * 0.12)}" cy="${n(H * 0.62)}" r="${n(R * 0.5)}" fill="none" stroke="#2457F8" stroke-width="${n(2 * c.s)}"/>`;
+}
+
+/**
+ * The small series tag («أبطال إنجوسوفت») in an outlined pill with an award ribbon, its edge at `x` on the given side,
+ * centred on `cy`. White on blue, deep blue on light.
+ */
+function tagPill(c: Ctx, tag: string, x: number, side: 'left' | 'right', cy: number, onDark: boolean) {
+  if (!tag) return;
+  const colour = onDark ? C.white : C.deep;
+  const ts = c.style(tag, 700, colour), tf = c.fit(tag, ts, { maxWidth: c.W * 0.32, maxLines: 1, max: 24 * c.s });
+  const icon = tf.size * 1.05, padX = tf.size * 1.1, ph = tf.size * 2.35, pw = tf.width + icon + padX * 2.4;
+  const px = side === 'left' ? x : x - pw, py = cy - ph / 2, rtl = ts.rtl;
+  c.body.push(`<rect x="${n(px)}" y="${n(py)}" width="${n(pw)}" height="${n(ph)}" rx="${n(ph / 2)}" fill="none" stroke="${colour}" stroke-width="${n(2 * c.s)}"/>`);
+  const ix = rtl ? px + pw - padX - icon * 0.5 : px + padX + icon * 0.5, iy = py + ph / 2 - icon * 0.12;
+  c.body.push(`<circle cx="${n(ix)}" cy="${n(iy)}" r="${n(icon * 0.3)}" fill="none" stroke="${colour}" stroke-width="${n(1.8 * c.s)}"/>`,
+    `<path d="M ${n(ix - icon * 0.18)} ${n(iy + icon * 0.24)} L ${n(ix - icon * 0.26)} ${n(iy + icon * 0.62)} L ${n(ix)} ${n(iy + icon * 0.5)} L ${n(ix + icon * 0.26)} ${n(iy + icon * 0.62)} L ${n(ix + icon * 0.18)} ${n(iy + icon * 0.24)}" fill="none" stroke="${colour}" stroke-width="${n(1.8 * c.s)}" stroke-linejoin="round"/>`);
+  c.text(tf, ts, rtl ? px + pw - padX - icon - tf.size * 0.4 : px + padX + icon + tf.size * 0.4, py + (ph - tf.size) / 2 - tf.size * 0.05);
+}
+
 /**
  * Engosoft hero, certificate: brand blue with faint arcs; the older lockup in white on one side of the top and a small
  * «أبطال إنجوسوفت» pill on the other; an eyebrow, the congratulations line very large and what they passed; the real
@@ -1120,11 +1149,9 @@ const certificateHero: Builder = (c) => {
   const { W, H } = c;
   const v = (k: string) => c.value(k);
   const rtl = isRtlText(v('headline') || v('achievement') || 'ا');
-  const g = c.id('heroBg'), shadow = c.id('heroShadow');
-  c.defs.push(`<linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A45F5"/><stop offset="1" stop-color="#0636D2"/></linearGradient>`,
-    `<filter id="${shadow}" x="-15%" y="-15%" width="130%" height="135%"><feDropShadow dx="0" dy="${n(14 * c.s)}" stdDeviation="${n(18 * c.s)}" flood-color="#001060" flood-opacity="0.35"/></filter>`);
-  const R = Math.max(W, H);
-  const bg = `<rect width="${W}" height="${H}" fill="url(#${g})"/><circle cx="${n(-R * 0.12)}" cy="${n(H * 0.62)}" r="${n(R * 0.42)}" fill="none" stroke="#2C61FF" stroke-width="${n(2 * c.s)}"/><circle cx="${n(-R * 0.12)}" cy="${n(H * 0.62)}" r="${n(R * 0.5)}" fill="none" stroke="#2457F8" stroke-width="${n(2 * c.s)}"/>`;
+  const shadow = c.id('heroShadow');
+  c.defs.push(`<filter id="${shadow}" x="-15%" y="-15%" width="130%" height="135%"><feDropShadow dx="0" dy="${n(14 * c.s)}" stdDeviation="${n(18 * c.s)}" flood-color="#001060" flood-opacity="0.35"/></filter>`);
+  const bg = heroBackground(c);
   const mx = Math.max(76 * c.s, c.safe.left + c.m * 0.5), mr = Math.max(76 * c.s, c.safe.right + c.m * 0.5);
   const x0 = mx, x1 = W - mr;
   const top = c.story ? Math.max(H * 0.06, c.safe.top * 0.4) : Math.max(64 * c.s, c.safe.top + c.m * 0.5);
@@ -1133,19 +1160,7 @@ const certificateHero: Builder = (c) => {
   const kit = templateKit(c.input.template), file = kitFile(kit, { onDark: true });
   const lw = Math.min(maxDrawWidth(kit, file), 232 * c.s), lh = lw / file.ratio;
   c.image(file.src, rtl ? x1 - lw : x0, top, lw, lh, 'xMidYMid meet');
-  const tag = v('tag');
-  if (tag) {
-    const ts = c.style(tag, 700, C.white), size = 24 * c.s;
-    const tf = c.fit(tag, ts, { maxWidth: W * 0.32, maxLines: 1, max: size });
-    const icon = tf.size * 1.05, padX = tf.size * 1.1, ph = tf.size * 2.35, pw = tf.width + icon + padX * 2.4;
-    const px = rtl ? x0 : x1 - pw, py = top + (lh - ph) / 2;
-    c.body.push(`<rect x="${n(px)}" y="${n(py)}" width="${n(pw)}" height="${n(ph)}" rx="${n(ph / 2)}" fill="none" stroke="#FFFFFF" stroke-width="${n(2 * c.s)}"/>`);
-    // A small award ribbon before the words (on their right in Arabic).
-    const ix = rtl ? px + pw - padX - icon * 0.5 : px + padX + icon * 0.5, iy = py + ph / 2 - icon * 0.12;
-    c.body.push(`<circle cx="${n(ix)}" cy="${n(iy)}" r="${n(icon * 0.3)}" fill="none" stroke="#FFFFFF" stroke-width="${n(1.8 * c.s)}"/>`,
-      `<path d="M ${n(ix - icon * 0.18)} ${n(iy + icon * 0.24)} L ${n(ix - icon * 0.26)} ${n(iy + icon * 0.62)} L ${n(ix)} ${n(iy + icon * 0.5)} L ${n(ix + icon * 0.26)} ${n(iy + icon * 0.62)} L ${n(ix + icon * 0.18)} ${n(iy + icon * 0.24)}" fill="none" stroke="#FFFFFF" stroke-width="${n(1.8 * c.s)}" stroke-linejoin="round"/>`);
-    c.text(tf, ts, rtl ? px + pw - padX - icon - tf.size * 0.4 : px + padX + icon + tf.size * 0.4, py + (ph - tf.size) / 2 - tf.size * 0.05);
-  }
+  tagPill(c, v('tag'), rtl ? x0 : x1, rtl ? 'left' : 'right', top + lh / 2, true);
   // Header: eyebrow, the very large congratulations line, what they passed.
   const edge = (st: TextStyle) => (st.rtl ? x1 : x0);
   const eb = c.style(v('eyebrow'), 500, '#BFD0FF'), hd = c.style(v('headline'), 800, C.white), ac = c.style(v('achievement'), 500, '#EAF0FF');

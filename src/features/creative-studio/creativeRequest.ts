@@ -18,7 +18,7 @@ export function courseFacts(pick: CoursePick): CourseFacts {
 
 type FollowPhotoInput = { label: string; dataUrl: string; kind?: 'person' | 'document' | 'photo' };
 /** A library design, or the person's own: improved by default, or redrawn with the same layout; with their photos. */
-export type FollowDesignInput = { templateId: string; surface?: string; photos?: FollowPhotoInput[] } | { name: string; dataUrl: string; mode?: 'improve' | 'same'; photos?: FollowPhotoInput[] };
+export type FollowDesignInput = { templateId: string; surface?: string; photos?: FollowPhotoInput[]; settings?: Record<string, string> } | { name: string; dataUrl: string; mode?: 'improve' | 'same'; photos?: FollowPhotoInput[] };
 
 export interface FullCreativeInput {
   prompt: string;

@@ -259,7 +259,9 @@ test('layered finish: art that moved the shapes or drew letters where the words 
 test('a layered template takes the layered finish whatever CREATIVE_PATH says; its real person and certificate are placed, never painted', async () => {
   const { finishOf, fixedHrefs } = await import('../server/creative-intelligence/generation/skeleton');
   const certificate = brandTemplate('brand-certificate')!;
-  assert.equal(finishOf(certificate, {} as NodeJS.ProcessEnv), 'layered');
+  // On its brand background it is the layout itself; only a painted background calls the model, and only for that.
+  assert.equal(finishOf(certificate, {} as NodeJS.ProcessEnv), 'plain');
+  assert.equal(finishOf(certificate, {} as NodeJS.ProcessEnv, { backgroundStyle: 'photo' }), 'layered');
   assert.equal(finishOf(brandTemplate('brand-instructor'), {} as NodeJS.ProcessEnv), null);
   // Not an evolving template: the AI never redraws it.
   const follow = (await resolveFollowDesign({ templateId: 'brand-certificate' }, '00000000-0000-4000-8000-000000000301'))!;

@@ -205,6 +205,8 @@ export const BRAND_TEMPLATES: BrandTemplate[] = [
       { key: 'certificate', type: 'photo', label: t('صورة الشهادة', 'Certificate'), hint: t('ارفع الشهادة أو نتيجة الاختبار زي ما هي', 'Upload the certificate or score report as it is'), required: true, photo: { kind: 'document', aspect: 1.35 }, sample: t('/post-assets/certificate-sample.jpg', '/post-assets/certificate-sample.jpg') },
       { key: 'message', type: 'multiline', label: t('رسالة الفخر', 'Message of pride'), ai: true, maxChars: 110, sample: t('فخورين بإنجازك، وسعداء بكون إنجوسوفت جزءًا من رحلتك المهنية.', 'Proud of your achievement, and glad Engosoft was part of your journey.') },
       { key: 'closing', type: 'text', label: t('أمنية ختامية', 'Closing wish'), ai: true, maxChars: 30, sample: t('مزيد من النجاح دائمًا', 'More success, always') },
+      { key: 'tag', type: 'text', label: t('الهاشتاج الصغير فوق', 'Small tag on top'), maxChars: 24, sample: t('أبطال إنجوسوفت', 'Engosoft heroes') },
+      { key: 'backgroundStyle', type: 'text', label: t('الخلفية', 'Background'), hint: t('أزرق البراند بخطوط خفيفة، أو خلفية مصورة بالذكاء الاصطناعي', 'Brand blue with faint arcs, or a background painted by AI'), maxChars: 8, sample: t('brand', 'brand') },
       { key: 'postStyle', type: 'text', label: t('فكرة التصميم', 'Design idea'), hint: t('صف واحد، شريط أزرق، وسام، الشهادة في الصدارة، كارت، أو الكود كبير', 'Row, blue band, badge, certificate first, card, or the big code'), maxChars: 8, sample: t('classic', 'classic') },
       { key: 'photoFrame', type: 'text', label: t('شكل صورة الشخص', 'Photo frame'), hint: t('مستطيل بحواف ناعمة، دايرة، قوس، إطار مموج، أو صورة بشكل أزرق وراها', 'Rounded, circle, arch, wavy frame, or a blue shape behind'), maxChars: 8, sample: t('rounded', 'rounded') },
     ],
@@ -263,6 +265,14 @@ export const brandSamples = (template: BrandTemplate, language: 'ar' | 'en'): Re
 /** Inputs still missing before the design can be made (required and empty). */
 export const missingInputs = (template: BrandTemplate, values: Record<string, string>) =>
   template.inputs.filter((input) => input.required && !values[input.key]?.trim());
+
+/**
+ * Inputs the person sets on the template screen, never written by AI from the request: the design choices (idea,
+ * frame, background) and the series tag. Left empty, the template's own default is used.
+ */
+export const DESIGN_SETTINGS = ['postStyle', 'photoFrame', 'backgroundStyle', 'tag'];
+export const designSettingsOf = (template: BrandTemplate, values: Record<string, string>) =>
+  Object.fromEntries(template.inputs.filter((i) => DESIGN_SETTINGS.includes(i.key)).map((i) => [i.key, values[i.key]?.trim() || i.sample.ar]));
 
 /** Photo inputs AI may draw when nothing is uploaded: never a real, named person. */
 export const aiDrawable = (input: BrandInput) => input.type === 'photo' && (input.photo?.kind === 'model' || input.photo?.kind === 'scene');

@@ -38,8 +38,11 @@ export const skeletonTemplate = (templateId: string | undefined): BrandTemplate 
  * The finish of a library design: a `layered` template always gets the layered finish (its words and real photos
  * are never the model's); others follow CREATIVE_PATH, and null keeps the redraw.
  */
-export const finishOf = (template: BrandTemplate | undefined, env: NodeJS.ProcessEnv = process.env): SkeletonFinish | null =>
-  template?.plain ? 'plain' : template?.layered ? 'layered' : skeletonFinishFor(env);
+export const finishOf = (template: BrandTemplate | undefined, env: NodeJS.ProcessEnv = process.env, settings: Record<string, string> = {}): SkeletonFinish | null =>
+  template?.plain ? 'plain'
+    // A layered template on its brand background is the layout itself; only a painted background calls the model.
+    : template?.layered ? (template.inputs.some((i) => i.key === 'backgroundStyle') && (settings.backgroundStyle ?? 'brand') !== 'photo' ? 'plain' : 'layered')
+    : skeletonFinishFor(env);
 
 const solids = new Map<string, Promise<string>>();
 /** A small solid PNG as a data URL, for photo slots. */
