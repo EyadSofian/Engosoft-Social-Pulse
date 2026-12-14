@@ -117,7 +117,7 @@ test('an uploaded design is improved by default, keeps the person and the certif
 test('the evolve prompt for an uploaded reference keeps the person exactly and shows the certificate as the real document', () => {
   const prompt = evolveDesignPrompt({ blocks: BLOCKS, direction: DIRECTION, canvasLabel: 'Square 1:1', photoLabels: ['Photo of the person', 'Certificate or document'], photoKinds: ['person', 'document'], photos: '', uploaded: true });
   assert.match(prompt, /reference the person gave/);
-  assert.match(prompt, /do not copy its layout or its weaknesses/);
+  assert.match(prompt, /do not copy its layout, its colours or its weaknesses/);
   assert.match(prompt, /Image 2 is the Photo of the person: use this exact photo as the hero/);
   assert.match(prompt, /never redraw, beautify or replace them/);
   assert.match(prompt, /Image 3 is the Certificate or document: a real document/);
@@ -156,4 +156,14 @@ test('an uploaded reference with a person and a certificate sends both pictures 
   assert.match(calls[0].prompt, /reference the person gave/);
   assert.match(calls[0].prompt, /Image 3 is the Certificate or document: a real document/);
   assert.match(inspected[0].body.input[0].content[0].text!, /belongs to that document: it is expected, not extra copy/);
+});
+
+test('an uploaded reference is drawn in the Engosoft palette, not its own colours', async () => {
+  const { artDirectionInstructions } = await import('../server/creative-intelligence/generation/art-direction');
+  assert.match(artDirectionInstructions(true), /brand blue #0046FF as the main colour/);
+  assert.match(artDirectionInstructions(true), /never the reference's own colours/);
+  assert.doesNotMatch(artDirectionInstructions(false), /#0046FF/);
+  const prompt = evolveDesignPrompt({ blocks: BLOCKS, direction: DIRECTION, canvasLabel: 'Square 1:1', photoLabels: [], photos: '', uploaded: true });
+  assert.match(prompt, /do not copy its layout, its colours or its weaknesses/);
+  assert.match(prompt, /orange #FF6600 as the one accent/);
 });

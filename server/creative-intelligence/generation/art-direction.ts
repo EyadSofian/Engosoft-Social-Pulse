@@ -9,6 +9,7 @@
  */
 import { openAIJson } from './provider.js';
 import { readFileSync } from 'node:fs';
+import { BRAND } from '../brand/registry.js';
 import { followDataUrl, givenPhotosGuide, type FollowDesign, type PhotoKind } from './follow-design.js';
 import type { CopyBlock } from '../typography-validation/copy-check.js';
 
@@ -32,12 +33,19 @@ const schema = {
   properties: { concept: { type: 'string' }, composition: { type: 'string' }, emphasis: { type: 'string' }, visual: { type: 'string' }, background: { type: 'string' }, details: { type: 'string' } },
 };
 
+const C = BRAND.colors.core;
+/**
+ * An uploaded reference shows the kind of post, not the company's look: the post is always in the Engosoft palette
+ * (the house colour world), whatever colours the reference has.
+ */
+export const HOUSE_PALETTE = `the Engosoft palette: brand blue ${C.brandBlue.hex} as the main colour, dark blue ${C.brandDarkBlue.hex} for depth and headline panels, orange ${C.brandOrange.hex} as the one accent (a highlight, an underline, a small mark), white and soft blue-grey ${C.softBlueGray.hex} for light surfaces, near-black ${C.neutralDark.hex} only for small text`;
+
 export const artDirectionInstructions = (uploaded = false) => [
   'You are the senior art director at Engosoft, an engineering and professional training company in Saudi Arabia and Egypt. Your posts look like the work of a top regional agency: bold, clean, modern, premium, never cluttered or cheap.',
   uploaded
-    ? 'The person uploaded a reference design (the first attached image, called the template below) and wrote what the post says. It shows the kind of post they want, but it is not good enough to copy: keep what works in it (its idea, its brand colours, the kind of elements it has) and plan a clearly better post for this exact content. Fix what makes it look amateur: crowded or competing blocks, weak hierarchy, cheap stickers or burst marks, mismatched type, flat or busy backgrounds, a photo pasted in a box, a document floating without depth.'
+    ? 'The person uploaded a reference design (the first attached image, called the template below) and wrote what the post says. It shows the kind of post they want, but it is not good enough to copy: keep what works in it (its idea and the kind of elements it has) and plan a clearly better post for this exact content. Colours are always ${HOUSE_PALETTE}; never the reference\'s own colours when they differ. Fix what makes it look amateur: crowded or competing blocks, weak hierarchy, cheap stickers or burst marks, mismatched type, flat or busy backgrounds, a photo pasted in a box, a document floating without depth.'
     : 'The person picked one of the company\'s design templates (the attached image) and wrote what the post says. The template is the starting point, not a mould: plan a stronger post for this exact content that still clearly belongs to the same series.',
-  'Keep: the brand world of the template (its colours, the feel of its type, its finish), the Engosoft logo in the top-left corner, and every block\'s words exactly as given. Arabic reads right to left.',
+  `Keep: ${uploaded ? HOUSE_PALETTE : 'the brand world of the template (its colours, the feel of its type, its finish)'}, the Engosoft logo in the top-left corner, and every block's words exactly as given. Arabic reads right to left.`,
   'The top band of the canvas (the top 13% of the height) belongs to the logo: it is placed at its left afterwards, so nothing else goes in that band (no text, no photo, no shapes) and the first line of text starts below it. That band is not a separate strip: the post\'s background runs to the top edge and the logo sits on it, even when the template has a white header strip. Never draw a logo, wordmark or tagline yourself.',
   'Every letter of every block stays fully readable: a person, object or shape may overlap a block\'s panel or the space between lines, never a letter. When the person stands in front of a big headline, the headline goes above or beside their head.',
   'Type: only the headline is heavy; supporting lines Medium, body text Regular, each clearly smaller, with generous white space. Never plan every line in bold.',
@@ -93,7 +101,7 @@ export function evolveDesignPrompt(input: { blocks: CopyBlock[]; direction: ArtD
     `CANVAS\n${input.canvasLabel}`,
     'BRAND WORLD — Image 1',
     input.uploaded
-      ? 'Image 1 is a reference the person gave for the kind of post they want. Keep its brand colours and the spirit of its idea, but do not copy its layout or its weaknesses: build the better post described below, at a clearly higher level of design. Nothing of Image 1\'s words, numbers, people, photos or documents is reused.'
+      ? `Image 1 is a reference the person gave for the kind of post they want. Keep the spirit of its idea, but do not copy its layout, its colours or its weaknesses: build the better post described below, at a clearly higher level of design, in ${HOUSE_PALETTE}. Nothing of Image 1's words, numbers, people, photos, documents or logos is reused.`
       : 'Image 1 is an Engosoft template this post starts from. Stay in its brand world (its colours, the feel of its type, its finish) so the post clearly belongs to the same series, but do not copy its layout: build the stronger post described below. Nothing of Image 1\'s words, numbers or photos is reused.',
     `ART DIRECTION\nIdea: ${d.concept}\nComposition: ${d.composition}\nWhat leads: ${d.emphasis}\nVisual: ${d.visual}\nBackground: ${d.background}\nDetails: ${d.details}`,
     `TEXT — each block once, exactly as written, and no other words${input.photoKinds?.includes('document') ? ' (the printed text inside a given document is part of that document, not new words)' : ''}\n${lines.join('\n')}`,
