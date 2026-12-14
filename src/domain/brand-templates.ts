@@ -200,6 +200,7 @@ export const BRAND_TEMPLATES: BrandTemplate[] = [
       { key: 'certificate', type: 'photo', label: t('صورة الشهادة', 'Certificate'), hint: t('ارفع الشهادة أو نتيجة الاختبار زي ما هي', 'Upload the certificate or score report as it is'), required: true, photo: { kind: 'document', aspect: 1.35 }, sample: t('/post-assets/certificate-sample.jpg', '/post-assets/certificate-sample.jpg') },
       { key: 'message', type: 'multiline', label: t('رسالة الفخر', 'Message of pride'), ai: true, maxChars: 110, sample: t('فخورين بإنجازك، وسعداء بكون إنجوسوفت جزءًا من رحلتك المهنية.', 'Proud of your achievement, and glad Engosoft was part of your journey.') },
       { key: 'closing', type: 'text', label: t('أمنية ختامية', 'Closing wish'), ai: true, maxChars: 30, sample: t('مزيد من النجاح دائمًا', 'More success, always') },
+      { key: 'postStyle', type: 'text', label: t('فكرة التصميم', 'Design idea'), hint: t('صف واحد، شريط أزرق، وسام، الشهادة في الصدارة، كارت، أو الكود كبير', 'Row, blue band, badge, certificate first, card, or the big code'), maxChars: 8, sample: t('classic', 'classic') },
       { key: 'photoFrame', type: 'text', label: t('شكل صورة الشخص', 'Photo frame'), hint: t('دايرة، قوس، إطار مموج، أو صورة بشكل أزرق وراها', 'Circle, arch, wavy frame, or a blue shape behind'), maxChars: 8, sample: t('circle', 'circle') },
     ],
   },

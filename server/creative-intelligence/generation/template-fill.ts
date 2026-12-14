@@ -12,7 +12,7 @@ const textModel = (env: NodeJS.ProcessEnv) => env.OPENAI_CAPTION_MODEL?.trim() |
 export const fillableInputs = (template: BrandTemplate) => template.inputs.filter((input) => input.type !== 'photo');
 
 /** Inputs with a fixed set of values, so the model picks one instead of writing text. */
-export const CHOICES: Record<string, string[]> = { labelColor: ['blue', 'orange'], photoFrame: ['circle', 'arch', 'wave', 'offset'] };
+export const CHOICES: Record<string, string[]> = { labelColor: ['blue', 'orange'], photoFrame: ['circle', 'arch', 'wave', 'offset'], postStyle: ['classic', 'band', 'badge', 'proof', 'card', 'type'] };
 
 export function fillInstructions(template: BrandTemplate, language: 'ar' | 'en') {
   const fields = fillableInputs(template).map((input) => {

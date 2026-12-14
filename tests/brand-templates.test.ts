@@ -101,3 +101,24 @@ test('two prices for two options are not written as an old and a new price', () 
   const prompt = fillInstructions(brandTemplate('brand-campaign-offer')!, 'ar');
   assert.match(prompt, /different options \(online and offline/);
 });
+
+test('every idea of the certificate template lays out at every size, with the logo on its white tab', () => {
+  const template = brandTemplate('brand-certificate')!;
+  for (const postStyle of ['classic', 'band', 'badge', 'proof', 'card', 'type']) {
+    for (const photoFrame of ['circle', 'arch', 'wave', 'offset']) {
+      for (const surface of template.surfaces) {
+        for (const preset of sizes) {
+          const svg = layoutBrandTemplate({ template, surface, measure, values: { ...brandSamples(template, 'ar'), postStyle, photoFrame }, canvas: { width: preset.width, height: preset.height, safe: preset.safe } });
+          assert.ok(!/NaN|undefined|Infinity/.test(svg), `${postStyle} ${photoFrame} ${surface} ${preset.id}`);
+          for (const m of svg.matchAll(/<text x="(-?[\d.]+)" y="(-?[\d.]+)"/g)) {
+            const [x, y] = [Number(m[1]), Number(m[2])];
+            assert.ok(x >= -1 && x <= preset.width + 1 && y > 0 && y <= preset.height + 1, `${postStyle} ${preset.id}: text at ${x},${y}`);
+          }
+          // The positive (blue) old lockup on a white tab, whatever the surface; a banner picks the artwork for its band.
+          if (preset.width / preset.height > 2.6) { assert.match(svg, surface === 'blue' ? /engosoft-old-lockup-reversed\.png/ : /engosoft-old-lockup-positive\.png/); continue; }
+          assert.match(svg, /<rect x="-[\d.]+" y="[\d.]+" width="[\d.]+" height="[\d.]+" rx="[\d.]+" fill="#FFFFFF"[^>]*\/><image href="\/brand\/logos\/engosoft-old-lockup-positive\.png"/, `${postStyle} ${surface} ${preset.id}`);
+        }
+      }
+    }
+  }
+});
