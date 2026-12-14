@@ -278,7 +278,7 @@ test('a layered template takes the layered finish whatever CREATIVE_PATH says; i
   const { onlyFixed, withoutFixed } = await import('../server/creative-intelligence/generation/skeleton');
   assert.ok(!withoutFixed(bareSvg, hrefs).includes(values.personPhoto));
   const lifted = onlyFixed(bareSvg, hrefs);
-  assert.match(lifted, new RegExp(`href="${values.certificate}"[^>]*transform="rotate\\(-4`), 'the certificate keeps its tilt when lifted');
+  assert.match(lifted, new RegExp(`href="${values.certificate}"[^>]*transform="rotate\\(0`), "the certificate keeps its transform when lifted");
   // An empty person field is not painted by the model either.
   const empty = await skeletonFor(designDocFromTemplate(certificate, { ...values, personPhoto: '' }, 'light'), { width: 1080, height: 1080 });
   assert.deepEqual(empty.slots, []);

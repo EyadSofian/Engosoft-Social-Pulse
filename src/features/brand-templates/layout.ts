@@ -871,7 +871,8 @@ const certificate: Builder = (c, surface) => {
    * The real certificate as a slightly tilted white card with a shadow. The tilt is on each element, not a group,
    * so the picture can be lifted out and placed on its own (the layered finish places it from its file).
    */
-  const card = (x: number, y: number, w: number, h: number, angle = -4) => {
+  // Straight by default: the certificate reads as the real, official paper. The ideas that tilt it say so.
+  const card = (x: number, y: number, w: number, h: number, angle = 0) => {
     if (!paper) return;
     const tilt = `rotate(${angle} ${n(x + w / 2)} ${n(y + h / 2)})`;
     c.body.push(`<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#FFFFFF" filter="url(#${shadow})" transform="${tilt}"/>`);
