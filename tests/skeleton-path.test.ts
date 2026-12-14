@@ -327,3 +327,20 @@ test('a small uploaded photo is enlarged with a resampler only; a large one is k
   const b = await sharp(await enhancePhoto(big)).metadata();
   assert.deepEqual([b.width, b.height], [1800, 1500]);
 });
+
+test('a plain template ships its exact layout with no image call; the hero template has the tag and the real certificate', async () => {
+  const { finishOf } = await import('../server/creative-intelligence/generation/skeleton');
+  const hero = brandTemplate('brand-certificate-hero')!;
+  assert.equal(finishOf(hero, { CREATIVE_PATH: 'layered' } as NodeJS.ProcessEnv), 'plain');
+  const doc = designDocFromTemplate(hero, brandSamples(hero, 'ar'), 'blue');
+  const { calls, provider } = fakeModel('echo');
+  const out = await produceSkeleton({ doc, canvas: FEED, provider, quality: 'high', topic: 'تهنئة', env: ENV, finish: 'plain' });
+  assert.equal(calls.length, 0, 'no image call');
+  assert.equal(out.imageCalls, 0);
+  assert.equal(out.shipped, 'skeleton');
+  const { layoutOnServer } = await import('../server/creative-intelligence/render/template-render');
+  const svg = layoutOnServer({ template: hero, values: { ...brandSamples(hero, 'ar'), achievement: 'اجتاز بنجاح اختبار مدير المرافق المعتمد CFM®' }, surface: 'blue', canvas: FEED });
+  assert.match(svg, />أبطال إنجوسوفت</);
+  assert.match(svg, /href="\/post-assets\/certificate-sample\.jpg"[^>]*transform="rotate/);
+  assert.match(svg, /CFM®‎/, 'the sign stays with its code inside Arabic');
+});

@@ -118,7 +118,8 @@ class Ctx {
     const spacing = style.spacing ? ` letter-spacing="${n(style.spacing * fitted.size)}"` : '';
     fitted.lines.forEach((line, i) => {
       const baseline = top + fitted.size * 0.8 + i * fitted.lineHeight;
-      const shown = style.upper ? line.toUpperCase() : line;
+      // «CFM®» inside Arabic: a left-to-right mark after the sign keeps it with its code (it showed as «®CFM»).
+      const shown = (style.upper ? line.toUpperCase() : line).replace(/([A-Za-z0-9])([®™©])(?!\u200E)/g, '$1$2\u200E');
       // A Latin-only line (a phone number, a URL) inside right-aligned Arabic keeps its own order, aligned right.
       const latinInRtl = style.rtl && !isRtlText(line);
       const dir = style.rtl && !latinInRtl ? ' direction="rtl"' : '';
@@ -1108,7 +1109,110 @@ const certificate: Builder = (c, surface) => {
   return c.svg(bg);
 };
 
-const BUILDERS: Record<string, Builder> = { 'brand-headline': headline, 'brand-instructor': instructor, 'brand-photo-card': photoCard, 'brand-cutout': cutout, 'brand-offer': offer, 'brand-carousel': carousel, 'brand-campaign-offer': campaignOffer, 'brand-certificate': certificate };
+/**
+ * Engosoft hero, certificate: brand blue with faint arcs; the older lockup in white on one side of the top and a small
+ * «أبطال إنجوسوفت» pill on the other; an eyebrow, the congratulations line very large and what they passed; the real
+ * certificate tilted on a white card beside the facts (certification, awarding body, test date) set as label and value
+ * rows; a warm line; and a white enrolment band with a question, a line and a button with the contact number.
+ * Everything is set in code (Almarai for Arabic): nothing is painted by the image model.
+ */
+const certificateHero: Builder = (c) => {
+  const { W, H } = c;
+  const v = (k: string) => c.value(k);
+  const rtl = isRtlText(v('headline') || v('achievement') || 'ا');
+  const g = c.id('heroBg'), shadow = c.id('heroShadow');
+  c.defs.push(`<linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#0A45F5"/><stop offset="1" stop-color="#0636D2"/></linearGradient>`,
+    `<filter id="${shadow}" x="-15%" y="-15%" width="130%" height="135%"><feDropShadow dx="0" dy="${n(14 * c.s)}" stdDeviation="${n(18 * c.s)}" flood-color="#001060" flood-opacity="0.35"/></filter>`);
+  const R = Math.max(W, H);
+  const bg = `<rect width="${W}" height="${H}" fill="url(#${g})"/><circle cx="${n(-R * 0.12)}" cy="${n(H * 0.62)}" r="${n(R * 0.42)}" fill="none" stroke="#2C61FF" stroke-width="${n(2 * c.s)}"/><circle cx="${n(-R * 0.12)}" cy="${n(H * 0.62)}" r="${n(R * 0.5)}" fill="none" stroke="#2457F8" stroke-width="${n(2 * c.s)}"/>`;
+  const mx = Math.max(76 * c.s, c.safe.left + c.m * 0.5), mr = Math.max(76 * c.s, c.safe.right + c.m * 0.5);
+  const x0 = mx, x1 = W - mr;
+  const top = c.story ? Math.max(H * 0.06, c.safe.top * 0.4) : Math.max(64 * c.s, c.safe.top + c.m * 0.5);
+  const band = Math.max(118 * c.s, H * (c.story ? 0.13 : 0.155)), bandTop = H - band - (c.story ? Math.max(0, c.safe.bottom - band * 0.5) : 0);
+  // Top: the logo (white artwork) on the reading side, the tag pill on the other.
+  const kit = templateKit(c.input.template), file = kitFile(kit, { onDark: true });
+  const lw = Math.min(maxDrawWidth(kit, file), 232 * c.s), lh = lw / file.ratio;
+  c.image(file.src, rtl ? x1 - lw : x0, top, lw, lh, 'xMidYMid meet');
+  const tag = v('tag');
+  if (tag) {
+    const ts = c.style(tag, 700, C.white), size = 24 * c.s;
+    const tf = c.fit(tag, ts, { maxWidth: W * 0.32, maxLines: 1, max: size });
+    const icon = tf.size * 1.05, padX = tf.size * 1.1, ph = tf.size * 2.35, pw = tf.width + icon + padX * 2.4;
+    const px = rtl ? x0 : x1 - pw, py = top + (lh - ph) / 2;
+    c.body.push(`<rect x="${n(px)}" y="${n(py)}" width="${n(pw)}" height="${n(ph)}" rx="${n(ph / 2)}" fill="none" stroke="#FFFFFF" stroke-width="${n(2 * c.s)}"/>`);
+    // A small award ribbon before the words (on their right in Arabic).
+    const ix = rtl ? px + pw - padX - icon * 0.5 : px + padX + icon * 0.5, iy = py + ph / 2 - icon * 0.12;
+    c.body.push(`<circle cx="${n(ix)}" cy="${n(iy)}" r="${n(icon * 0.3)}" fill="none" stroke="#FFFFFF" stroke-width="${n(1.8 * c.s)}"/>`,
+      `<path d="M ${n(ix - icon * 0.18)} ${n(iy + icon * 0.24)} L ${n(ix - icon * 0.26)} ${n(iy + icon * 0.62)} L ${n(ix)} ${n(iy + icon * 0.5)} L ${n(ix + icon * 0.26)} ${n(iy + icon * 0.62)} L ${n(ix + icon * 0.18)} ${n(iy + icon * 0.24)}" fill="none" stroke="#FFFFFF" stroke-width="${n(1.8 * c.s)}" stroke-linejoin="round"/>`);
+    c.text(tf, ts, rtl ? px + pw - padX - icon - tf.size * 0.4 : px + padX + icon + tf.size * 0.4, py + (ph - tf.size) / 2 - tf.size * 0.05);
+  }
+  // Header: eyebrow, the very large congratulations line, what they passed.
+  const edge = (st: TextStyle) => (st.rtl ? x1 : x0);
+  const eb = c.style(v('eyebrow'), 500, '#BFD0FF'), hd = c.style(v('headline'), 800, C.white), ac = c.style(v('achievement'), 500, '#EAF0FF');
+  const wide = c.ratio > 1.15, headW = (x1 - x0) * (wide ? 0.6 : 1);
+  let y = top + lh + (wide ? 22 : 64) * c.s;
+  const ef = c.fit(v('eyebrow'), eb, { maxWidth: headW, maxLines: 1, max: 27 * c.s });
+  if (v('eyebrow')) { c.text(ef, eb, edge(eb), y); y += ef.height + 22 * c.s; }
+  const hf = c.fit(v('headline'), hd, { maxWidth: headW, maxLines: 2, max: (wide ? 60 : 84) * c.s, leading: 1.2 });
+  c.text(hf, hd, edge(hd), y); y += hf.height + 26 * c.s;
+  const af = c.fit(v('achievement'), ac, { maxWidth: headW, maxLines: 2, max: (wide ? 26 : 33) * c.s, leading: 1.35 });
+  c.text(af, ac, edge(ac), y); y += af.height + (wide ? 26 : 50) * c.s;
+  // Middle: the certificate on one side, the facts and the warm line on the other.
+  const midTop = wide ? top + lh + 22 * c.s : y, midBottom = bandTop - (wide ? 22 : 40) * c.s;
+  const colGap = 44 * c.s, certCol = (x1 - x0) * (wide ? 0.34 : 0.46), factsCol = x1 - x0 - certCol - colGap;
+  const certX = rtl ? x0 : x1 - certCol, fx0 = rtl ? x0 + certCol + colGap : x0, fx1 = rtl ? x1 : x0 + factsCol;
+  const paper = v('certificate');
+  if (paper) {
+    const ch = Math.min(midBottom - midTop, (certCol * 0.94) / DOC), cw = ch * DOC, cx = certX + (certCol - cw) / 2, cy = midTop + (midBottom - midTop - ch) / 2;
+    const tilt = `rotate(-4 ${n(cx + cw / 2)} ${n(cy + ch / 2)})`, pad = cw * 0.05;
+    c.body.push(`<rect x="${n(cx)}" y="${n(cy)}" width="${n(cw)}" height="${n(ch)}" rx="${n(cw * 0.045)}" fill="#FFFFFF" filter="url(#${shadow})" transform="${tilt}"/>`,
+      `<image href="${esc(paper)}" x="${n(cx + pad)}" y="${n(cy + pad)}" width="${n(cw - 2 * pad)}" height="${n(ch - 2 * pad)}" preserveAspectRatio="xMidYMid meet" transform="${tilt}"/>`);
+  }
+  const labels = rtl ? ['الشهادة', 'الجهة المانحة', 'تاريخ الاختبار'] : ['Certification', 'Awarded by', 'Test date'];
+  const rows = [['certName', labels[0]], ['issuer', labels[1]], ['testDate', labels[2]]].filter(([k]) => v(k));
+  const factsTop = wide ? midTop + hf.height * 0 + (top + lh + 22 * c.s > y ? 0 : y - midTop) : midTop;
+  const room = midBottom - factsTop;
+  // Sized to fit the room: the rows, their rules and the warm line.
+  let k = 1, laid: { lab: Fitted; val: Fitted; ls: TextStyle; vs: TextStyle }[] = [], mf: Fitted | null = null, total = 0;
+  const ms = c.style(v('message'), 400, '#EAF0FF');
+  for (; k > 0.4; k *= 0.92) {
+    laid = rows.map(([key, label]) => {
+      const ls = c.style(label, 400, '#BFD0FF'), vs = c.style(v(key), 700, C.white, rtl ? { rtl: true } : {});
+      return { ls, vs, lab: c.fit(label, ls, { maxWidth: fx1 - fx0, maxLines: 1, max: 23 * c.s * k }), val: c.fit(v(key), vs, { maxWidth: fx1 - fx0, maxLines: 2, max: 33 * c.s * k, leading: 1.3 }) };
+    });
+    mf = v('message') ? c.fit(v('message'), ms, { maxWidth: fx1 - fx0, maxLines: 3, max: 27 * c.s * k, leading: 1.6 }) : null;
+    total = laid.reduce((t, r) => t + r.lab.height + 14 * c.s * k + r.val.height + 52 * c.s * k, 0) + (mf ? mf.height : 0);
+    if (total <= room) break;
+  }
+  let fy = factsTop + Math.max(0, (room - total) / 2) * 0.5;
+  laid.forEach((r) => {
+    c.text(r.lab, r.ls, r.ls.rtl ? fx1 : fx0, fy); fy += r.lab.height + 14 * c.s * k;
+    c.text(r.val, r.vs, r.vs.rtl ? fx1 : fx0, fy); fy += r.val.height + 26 * c.s * k;
+    c.body.push(`<rect x="${n(fx0)}" y="${n(fy)}" width="${n(fx1 - fx0)}" height="${n(Math.max(1, 1.5 * c.s))}" fill="#3F6FFF"/>`);
+    fy += 26 * c.s * k;
+  });
+  if (mf) c.text(mf, ms, ms.rtl ? fx1 : fx0, fy + 6 * c.s);
+  // The white enrolment band: the question, the line, and the button with the contact number.
+  c.body.push(`<rect x="0" y="${n(bandTop)}" width="${n(W)}" height="${n(H - bandTop)}" fill="#FFFFFF"/>`);
+  const btnW = Math.min(W * 0.24, 260 * c.s), btnH = Math.min(band * 0.68, 100 * c.s), btnX = rtl ? x0 : x1 - btnW, btnY = bandTop + (band - btnH) / 2;
+  const bs = c.style(v('button'), 500, C.white), cs2 = c.style(v('contact'), 700, C.white);
+  c.body.push(`<rect x="${n(btnX)}" y="${n(btnY)}" width="${n(btnW)}" height="${n(btnH)}" rx="${n(btnH * 0.2)}" fill="${C.blue}"/>`);
+  const bf = c.fit(v('button'), bs, { maxWidth: btnW * 0.84, maxLines: 1, max: 24 * c.s }), nf = c.fit(v('contact'), cs2, { maxWidth: btnW * 0.86, maxLines: 1, max: 25 * c.s });
+  const bh = (v('button') ? bf.height : 0) + (v('contact') ? nf.height + 12 * c.s : 0);
+  let by = btnY + (btnH - bh) / 2;
+  if (v('button')) { c.text(bf, bs, btnX + btnW / 2, by, 'center'); by += bf.height + 12 * c.s; }
+  if (v('contact')) c.text(nf, cs2, btnX + btnW / 2, by, 'center');
+  const tx0 = rtl ? btnX + btnW + 40 * c.s : x0, tx1 = rtl ? x1 : btnX - 40 * c.s;
+  const qs = c.style(v('ctaTitle'), 800, C.deep), ls2 = c.style(v('ctaLine'), 400, '#3A4660');
+  const qf = c.fit(v('ctaTitle'), qs, { maxWidth: tx1 - tx0, maxLines: 1, max: 38 * c.s }), lf = c.fit(v('ctaLine'), ls2, { maxWidth: tx1 - tx0, maxLines: 2, max: 25 * c.s, leading: 1.55, maxHeight: band * 0.5 });
+  const th = (v('ctaTitle') ? qf.height + 14 * c.s : 0) + (v('ctaLine') ? lf.height : 0);
+  let ty = bandTop + (band - th) / 2;
+  if (v('ctaTitle')) { c.text(qf, qs, qs.rtl ? tx1 : tx0, ty); ty += qf.height + 14 * c.s; }
+  if (v('ctaLine')) c.text(lf, ls2, ls2.rtl ? tx1 : tx0, ty);
+  return c.svg(bg);
+};
+
+const BUILDERS: Record<string, Builder> = { 'brand-headline': headline, 'brand-instructor': instructor, 'brand-photo-card': photoCard, 'brand-cutout': cutout, 'brand-offer': offer, 'brand-carousel': carousel, 'brand-campaign-offer': campaignOffer, 'brand-certificate': certificate, 'brand-certificate-hero': certificateHero };
 
 /** The SVG of a brand template at one canvas. */
 export function layoutBrandTemplate(input: LayoutInput): string {

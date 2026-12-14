@@ -72,6 +72,11 @@ export interface BrandTemplate {
    * finish). For posts about a real person, where a redrawn face or invented body would be wrong.
    */
   layered?: boolean;
+  /**
+   * Shipped exactly as laid out, with no image-model finish at all: a flat brand design (solid colour, type, the real
+   * document) where any painting would only add noise. Real people and documents are uploaded, never drawn.
+   */
+  plain?: boolean;
 }
 
 const REF = (n: string) => `/brand-references/post-${n}.jpg`;
@@ -202,6 +207,32 @@ export const BRAND_TEMPLATES: BrandTemplate[] = [
       { key: 'closing', type: 'text', label: t('أمنية ختامية', 'Closing wish'), ai: true, maxChars: 30, sample: t('مزيد من النجاح دائمًا', 'More success, always') },
       { key: 'postStyle', type: 'text', label: t('فكرة التصميم', 'Design idea'), hint: t('صف واحد، شريط أزرق، وسام، الشهادة في الصدارة، كارت، أو الكود كبير', 'Row, blue band, badge, certificate first, card, or the big code'), maxChars: 8, sample: t('classic', 'classic') },
       { key: 'photoFrame', type: 'text', label: t('شكل صورة الشخص', 'Photo frame'), hint: t('مستطيل بحواف ناعمة، دايرة، قوس، إطار مموج، أو صورة بشكل أزرق وراها', 'Rounded, circle, arch, wavy frame, or a blue shape behind'), maxChars: 8, sample: t('rounded', 'rounded') },
+    ],
+  },
+  {
+    id: 'brand-certificate-hero',
+    name: t('بطل إنجوسوفت: الشهادة', 'Engosoft hero: the certificate'),
+    description: t('أزرق البراند، «أبطال إنجوسوفت» فوق، اسم البطل كبير، الشهادة الحقيقية مايلة، وبياناتها جنبها، وشريط أبيض للتسجيل تحت.', 'Brand blue, «Engosoft heroes» tag, the hero\'s name large, the real certificate tilted with its facts beside it, and a white enrolment band.'),
+    kind: 'graduation',
+    references: { blue: REF('certificate-hero') },
+    surfaces: ['blue'],
+    brief: 'Achievement post on brand blue: a small eyebrow, a big congratulations line with the name («تهانينا لبطلنا محمد»), one line on what they passed, the certificate\'s facts (its name, the body that grants it, the test date), one or two warm lines, and an enrolment call: a question line, one invitation line and a button with the contact number.',
+    logo: { kit: 'engo-soft-old', place: { x: 0.7, y: 0.05, width: 0.24, height: 0.08 } },
+    plain: true,
+    inputs: [
+      { key: 'tag', type: 'text', label: t('الهاشتاج الصغير فوق', 'Small tag on top'), maxChars: 24, sample: t('أبطال إنجوسوفت', 'Engosoft heroes') },
+      { key: 'eyebrow', type: 'text', label: t('سطر صغير فوق التهنئة', 'Eyebrow'), ai: true, maxChars: 30, sample: t('إنجاز عالمي نفخر به', 'A global achievement we are proud of') },
+      { key: 'headline', type: 'text', label: t('التهنئة بالاسم', 'Congratulations with the name'), hint: t('مثل: تهانينا لبطلنا محمد', 'e.g. Congratulations to our hero Mohamed'), required: true, fact: true, maxChars: 30, sample: t('تهانينا لبطلنا أحمد', 'Congratulations, Ahmed') },
+      { key: 'achievement', type: 'text', label: t('اجتاز إيه', 'What they passed'), required: true, fact: true, maxChars: 60, sample: t('اجتاز بنجاح اختبار إدارة المشروعات الاحترافية PMP®', 'Passed the PMP® exam') },
+      { key: 'certificate', type: 'photo', label: t('صورة الشهادة', 'Certificate'), hint: t('ارفع الشهادة أو نتيجة الاختبار زي ما هي', 'Upload the certificate or score report as it is'), required: true, photo: { kind: 'document', aspect: 0.72 }, sample: t('/post-assets/certificate-sample.jpg', '/post-assets/certificate-sample.jpg') },
+      { key: 'certName', type: 'text', label: t('اسم الشهادة', 'Certification'), fact: true, maxChars: 40, sample: t('Project Management Professional', 'Project Management Professional') },
+      { key: 'issuer', type: 'text', label: t('الجهة المانحة', 'Awarded by'), fact: true, maxChars: 60, sample: t('معهد إدارة المشروعات PMI', 'Project Management Institute (PMI)') },
+      { key: 'testDate', type: 'text', label: t('تاريخ الاختبار', 'Test date'), fact: true, maxChars: 30, sample: t('13 ديسمبر 2026', '13 December 2026') },
+      { key: 'message', type: 'multiline', label: t('رسالة الفخر', 'Message of pride'), ai: true, maxChars: 110, sample: t('خطوة احترافية جديدة في مسيرته المهنية، ونفخر بأن نكون جزءًا من رحلته.', 'A new professional step in his career, and we are proud to be part of his journey.') },
+      { key: 'ctaTitle', type: 'text', label: t('سؤال التسجيل', 'Enrolment question'), ai: true, maxChars: 40, sample: t('تطمح لشهادة PMP العالمية؟', 'Aiming for the PMP?') },
+      { key: 'ctaLine', type: 'multiline', label: t('دعوة التسجيل', 'Enrolment line'), ai: true, maxChars: 90, sample: t('سجّل مع إنجوسوفت وابدأ التحضير للاختبار، وكن بطل قصة النجاح القادمة.', 'Enrol with Engosoft, start preparing, and be the next success story.') },
+      { key: 'button', type: 'text', label: t('زر التسجيل', 'Button'), maxChars: 16, sample: t('سجّل الآن', 'Enrol now') },
+      { key: 'contact', type: 'text', label: t('رقم التواصل', 'Contact number'), fact: true, maxChars: 24, sample: t('+966 9200 16295', '+966 9200 16295') },
     ],
   },
   {

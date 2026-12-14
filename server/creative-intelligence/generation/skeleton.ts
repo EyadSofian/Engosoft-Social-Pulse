@@ -24,7 +24,7 @@ import { openAIJson, type CreativeImageProvider, type ImageQuality } from './pro
  *   exact words and files on top. Words and places are exact by construction.
  * - `skeleton`: the model redraws the whole design with its words, and every line is located and read back.
  */
-export type SkeletonFinish = 'layered' | 'redraw';
+export type SkeletonFinish = 'layered' | 'redraw' | 'plain';
 export const skeletonFinishFor = (env: NodeJS.ProcessEnv = process.env): SkeletonFinish | null => {
   const value = env.CREATIVE_PATH?.trim();
   return value === 'layered' ? 'layered' : value === 'skeleton' ? 'redraw' : null;
@@ -39,7 +39,7 @@ export const skeletonTemplate = (templateId: string | undefined): BrandTemplate 
  * are never the model's); others follow CREATIVE_PATH, and null keeps the redraw.
  */
 export const finishOf = (template: BrandTemplate | undefined, env: NodeJS.ProcessEnv = process.env): SkeletonFinish | null =>
-  template?.layered ? 'layered' : skeletonFinishFor(env);
+  template?.plain ? 'plain' : template?.layered ? 'layered' : skeletonFinishFor(env);
 
 const solids = new Map<string, Promise<string>>();
 /** A small solid PNG as a data URL, for photo slots. */
@@ -126,7 +126,7 @@ export async function skeletonFor(doc: DesignDoc, canvas: LayoutCanvas): Promise
   if (!source) throw new Error(`No skeleton for ${doc.source.kind} designs yet`);
   const { template, values, surface } = source;
   // A template that never lets AI draw a real person leaves those slots for the upload: they are not painted.
-  const slots = template.inputs.filter((i) => i.type === 'photo' && i.photo?.kind !== 'artwork' && !values[i.key]?.trim() && (!template.layered || DRAWN.includes(i.photo?.kind ?? 'scene')))
+  const slots = template.inputs.filter((i) => i.type === 'photo' && i.photo?.kind !== 'artwork' && !values[i.key]?.trim() && (!(template.layered || template.plain) || DRAWN.includes(i.photo?.kind ?? 'scene')))
     .map((i) => ({ key: i.key, subject: (i.photo?.kind ?? 'scene') as 'person' | 'model' | 'scene' }));
   const laid = async (hex: string) => layoutOnServer({ template, surface, canvas, values: { ...values, ...Object.fromEntries(await Promise.all(slots.map(async (s) => [s.key, await solid(hex)] as const))) } });
   const grey = await laid(SLOT_GREY);
@@ -401,6 +401,8 @@ export async function produceSkeleton(input: {
   const env = input.env ?? process.env;
   const layered = (input.finish ?? skeletonFinishFor(env) ?? 'redraw') === 'layered';
   const sk = await skeletonFor(input.doc, input.canvas);
+  // A plain design is the layout itself: exact words, the real document, no image call.
+  if (input.finish === 'plain') return { image: sk.full, base: sk.plain, shipped: 'skeleton', raw: null, reads: [], problems: [...sk.problems], notes: [], imageCalls: 0, model: '', prompt: '' };
   if (layered && sk.backdrop) return produceBackdrop({ ...input, env, sk });
   const prompt = (layered ? layeredPrompt : skeletonPrompt)({ canvasLabel: input.canvas.label, topic: input.topic, slots: sk.slots, photos: input.photos });
   const problems = [...sk.problems];
