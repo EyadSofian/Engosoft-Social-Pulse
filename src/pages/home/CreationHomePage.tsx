@@ -37,6 +37,7 @@ import { DEFAULT_ENGINE_SETTINGS, type EngineSettings } from '../../domain/desig
 import { BRAND_TEMPLATES, brandTemplate } from '../../domain/brand-templates';
 import type { BrandKitId } from '../../domain/brand-kits';
 import { LogoChoice } from '../../features/creative-studio/LogoChoice';
+import { FollowPhotos, type FollowPhotoPick } from '../../features/creative-studio/FollowPhotos';
 import { BrandTemplateComposer, BrandTemplateGrid } from '../../features/brand-templates/BrandTemplateComposer';
 
 type Stage = 'compose' | 'generating';
@@ -107,6 +108,10 @@ export function CreationHomePage() {
   const logoKey = `social-pulse.logo-kit.${user?.id ?? ''}`;
   const savedLogo = (): BrandKitId => { try { return localStorage.getItem(logoKey) === 'engo-soft-old' ? 'engo-soft-old' : 'official'; } catch { return 'official'; } };
   const designLogo = (id: string | undefined) => (id ? brandTemplate(id)?.logo?.kit : undefined);
+  /** The person's own photos for the followed design (the person, the certificate): sent as the real pictures. */
+  const [followPhotos, setFollowPhotos] = useState<FollowPhotoPick[]>([]);
+  /** An uploaded design is improved (a stronger post in its spirit) unless the person asks for the same layout. */
+  const [followMode, setFollowMode] = useState<'improve' | 'same'>('improve');
   const [logoKit, setLogoKit] = useState<BrandKitId>(() => designLogo(follow && 'templateId' in follow ? follow.templateId : undefined) ?? savedLogo());
   const followedId = follow && 'templateId' in follow ? follow.templateId : undefined;
   // Picking or dropping a design puts the switch back on that design's own logo, else on the person's last pick.
@@ -214,7 +219,10 @@ export function CreationHomePage() {
       // Both designs are made at the main size; the other ticked shapes are adapted from the one picked.
       const format = main;
       const attachments = references.filter((file) => file.dataUrl).map(({ name, mime, dataUrl }) => ({ name, mime, dataUrl: dataUrl! }));
-      const body = await api<{ jobId: string; requestId?: string }>('/api/ai/full-creative', { body: fullCreativeBody({ prompt, campaignId: campaignId || undefined, format, directions: designs, settings: designSettings, objective, attachments, templateId: template?.id, followDesign: follow ? ('templateId' in follow ? { templateId: follow.templateId } : { name: follow.name, dataUrl: follow.dataUrl }) : undefined, course: picked?.course, facts: picked?.facts, logoKit }) });
+      const body = await api<{ jobId: string; requestId?: string }>('/api/ai/full-creative', { body: fullCreativeBody({ prompt, campaignId: campaignId || undefined, format, directions: designs, settings: designSettings, objective, attachments, templateId: template?.id, followDesign: follow ? (() => {
+        const photos = followPhotos.length ? { photos: followPhotos.map(({ kind, label, dataUrl }) => ({ kind, label, dataUrl })) } : {};
+        return 'templateId' in follow ? { templateId: follow.templateId, ...photos } : { name: follow.name, dataUrl: follow.dataUrl, mode: followMode, ...photos };
+      })() : undefined, course: picked?.course, facts: picked?.facts, logoKit }) });
       setJobId(body.jobId); setRequestId(body.requestId ?? ''); setStage('generating');
       setActiveCreative({ jobId: body.jobId, requestId: body.requestId ?? '', prompt, platforms, sizes: chosenSizes, format, startedAt: new Date().toISOString(), status: 'running' });
     } catch (error) { setMessage(error instanceof Error ? error.message : String(error)); }
@@ -310,9 +318,16 @@ export function CreationHomePage() {
           </div>
           {follow && <div className="create-follow">
             <img src={follow.preview} alt="" />
-            <span><b>{t('Same design, new words and photos', 'نفس التصميم، كلام وصور جديدة')}</b><small>{t('Write the whole post in the box above: the course, the offer, the price, the date. AI writes it into this design.', 'اكتب المنشور كله في الخانة اللي فوق: الدورة والعرض والسعر والميعاد، والذكاء الاصطناعي يحطه على التصميم ده.')}</small></span>
+            {'dataUrl' in follow && followMode === 'improve'
+              ? <span><b>{t('A better design in the spirit of yours', 'تصميم أقوى بنفس روح تصميمك')}</b><small>{t('AI keeps the idea and the colours, fixes the layout and the finish, and puts your words, photo and certificate on it. Write every line of the post in the box above.', 'الذكاء الاصطناعي ياخد الفكرة والألوان، ويحسّن التوزيع والتشطيب، ويحط كلامك وصورتك والشهادة. اكتب كل سطر في المنشور في الخانة اللي فوق.')}</small></span>
+              : <span><b>{t('Same design, new words and photos', 'نفس التصميم، كلام وصور جديدة')}</b><small>{t('Write the whole post in the box above: the course, the offer, the price, the date. AI writes it into this design.', 'اكتب المنشور كله في الخانة اللي فوق: الدورة والعرض والسعر والميعاد، والذكاء الاصطناعي يحطه على التصميم ده.')}</small></span>}
             <button type="button" onClick={() => setFollow(null)} aria-label={t('Remove the design', 'شيل التصميم')}>×</button>
           </div>}
+          {follow && 'dataUrl' in follow && <div className="follow-mode" role="radiogroup" aria-label={t('What to do with your design', 'تعمل إيه بتصميمك')}>
+            <button type="button" role="radio" aria-checked={followMode === 'improve'} onClick={() => setFollowMode('improve')}>{t('Improve it (recommended)', 'حسّنه (موصى به)')}</button>
+            <button type="button" role="radio" aria-checked={followMode === 'same'} onClick={() => setFollowMode('same')}>{t('Keep the same layout', 'نفس التوزيع بالظبط')}</button>
+          </div>}
+          {follow && <FollowPhotos value={followPhotos} onChange={setFollowPhotos} onError={setMessage} />}
         </div>
         {references.length > 0 && <ul className="creative-home__references">{references.map((file, index) => <li key={`${file.name}-${index}`}>{file.mime.startsWith('image/') && file.dataUrl && <img src={file.dataUrl} alt="" />}<span>{file.name}</span><button type="button" onClick={() => setReferences((current) => current.filter((_, i) => i !== index))} aria-label={t(`Remove ${file.name}`, `احذف ${file.name}`)}>×</button></li>)}</ul>}
         <LogoChoice value={logoKit} onChange={pickLogo} />

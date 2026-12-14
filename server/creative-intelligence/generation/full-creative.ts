@@ -747,16 +747,17 @@ export async function produceDirection(input: {
   // A template that evolves is redrawn from its art direction: its blocks do not keep the template's places.
   const artPlan = following && input.follow?.evolve ? brief.follow?.direction : undefined;
   const pinned = sameAsDesign && !artPlan;
-  const given = artPlan && input.follow ? followPhotoImages(input.follow) : [];
+  // The person's own photos (a person, a certificate) go to the image model as images, whether the design evolves or is redrawn.
+  const given = following && input.follow ? followPhotoImages(input.follow) : [];
   // The design's campaign artwork goes back at its own spot on the same shape; on another shape the campaign stamp is placed as usual.
   const artworks = following && pinned ? input.follow?.artworks ?? [] : [];
   const campaign = artworks.length ? undefined : input.campaign;
   // The design's own logo replaces the official one: no corner has to be found or repaired for the official logo.
   const ownLogo = Boolean(input.follow?.logo && followed);
   const basePrompt = artPlan
-    ? evolveDesignPrompt({ blocks, direction: artPlan, canvasLabel: spec.label, photoLabels: given.map((p) => p.label), photos: brief.follow?.photos ?? '' })
+    ? evolveDesignPrompt({ blocks, direction: artPlan, canvasLabel: spec.label, photoLabels: given.map((p) => p.label), photoKinds: given.map((p) => p.kind), photos: brief.follow?.photos ?? '', uploaded: input.follow?.uploaded })
     : following
-    ? followDesignPrompt({ blocks, photos: brief.follow?.photos ?? '', canvasLabel: spec.label, designAspect: followed!.aspect, canvasAspect, artworks: input.follow?.artworks })
+    ? followDesignPrompt({ blocks, photos: brief.follow?.photos ?? '', canvasLabel: spec.label, designAspect: followed!.aspect, canvasAspect, artworks: input.follow?.artworks, given })
     : master
       ? `${promptFor(brief, direction, format, true, 'model', style)}\n\n${freshSizeBrief(format)}`
       : promptFor(brief, direction, format, false, 'model', style);
@@ -787,7 +788,7 @@ export async function produceDirection(input: {
   try {
     const planned = direction.engine?.design;
     const context = following
-      ? `Canvas: ${spec.label} A post redrawn from a design the user picked (${direction.name}), with exactly these text blocks: ${blocks.map((b) => `${b.role}: «${b.text}»`).join('; ')}. Arabic right-to-left layout; line breaks within a block are a design choice. The official logo${artworks.length ? ' and the campaign artwork are' : ' is'} added afterwards.`
+      ? `Canvas: ${spec.label} A post redrawn from a design the user picked (${direction.name}), with exactly these text blocks: ${blocks.map((b) => `${b.role}: «${b.text}»`).join('; ')}. Arabic right-to-left layout; line breaks within a block are a design choice. The official logo${artworks.length ? ' and the campaign artwork are' : ' is'} added afterwards.${given.length ? ` Photos the person gave, shown as they are: ${given.map((p) => `${p.label} (${p.kind})`).join(', ')}.${given.some((p) => p.kind === 'document') ? ' The small printed text inside a shown document (a certificate or score report) belongs to that document: it is expected, not extra copy.' : ''}` : ''}`
       : `Canvas: ${spec.label} ${direction.name}: ${direction.concept} Copy: ${JSON.stringify(brief.canonicalCopy)}. Arabic right-to-left layout: a left-pointing arrow on the CTA is intended. Line breaks within the headline are a design choice.${planned ? ` Planned design — theme ${direction.theme}; first focal point: ${planned.layoutDesigner.primaryFocalPoint}; then ${planned.layoutDesigner.secondaryFocalPoint}; reading path ${planned.layoutDesigner.visualFlow}; headline lines ${JSON.stringify(planned.typographyDirector.headlineLines)}; lighting ${planned.lightingDirector.setup}, key ${planned.lightingDirector.keyDirection}; colour ${planned.colorDirector.harmony}.` : ''}`;
     progress('inspecting');
     const approvedCopy = approvedStrings(brief.canonicalCopy);

@@ -126,6 +126,8 @@ app.post('/api/ai/post-image',requirePermission('design.free'),requireAiBudget,a
  catch(error){res.status(502).json({error:error instanceof Error?error.message:'تعذّر توليد الصورة.'});}
 });
 const fullCreativeCalls=new Map<string,number[]>();
+// Photos for a design to follow: a person (kept exactly), a document such as a certificate (shown as it is) or any photo.
+const followPhotos=z.array(z.object({label:z.string().max(80),kind:z.enum(['person','document','photo']).optional(),dataUrl:z.string().max(8_000_000).regex(/^data:image\/(png|jpeg|webp);base64,/)})).max(3).optional();
 const fullCreativeRequest=z.object({prompt:z.string().trim().min(5).max(2000),format:z.enum(['feed','square','story','landscape','video']).default('feed'),directions:z.number().int().min(1).max(2).default(1),templateId:z.string().uuid().optional(),
  settings:z.object({theme:z.enum(['auto',...THEME_IDS]).optional(),creativity:z.enum(['safe','balanced','experimental']).optional(),imageStyle:z.enum(['auto','photo','graphic']).optional(),detail:z.enum(['auto','minimal','detailed']).optional(),referenceStrength:z.enum(['loose','balanced','strong']).optional()}).optional(),
  engine:z.enum(['skills','legacy']).optional(),
@@ -137,7 +139,9 @@ const fullCreativeRequest=z.object({prompt:z.string().trim().min(5).max(2000),fo
  // A design to follow: a library design or the user's own file; the post is made as the same design with new words and photos.
  followDesign:z.union([z.object({templateId:z.string().max(60),surface:z.enum(['light','blue']).optional(),
   // Photos the person uploaded on the template (an instructor's photo): the AI design uses them as they are.
-  photos:z.array(z.object({label:z.string().max(80),dataUrl:z.string().max(8_000_000).regex(/^data:image\/(png|jpeg|webp);base64,/)})).max(3).optional()}),z.object({name:z.string().max(200),dataUrl:z.string().max(8_000_000).regex(/^data:image\/(png|jpeg|webp);base64,/)})]).optional(),
+  photos:followPhotos}),
+  // The person's own design: improved by default (a stronger post in its spirit), or redrawn the same with new words; with their photos too.
+  z.object({name:z.string().max(200),dataUrl:z.string().max(8_000_000).regex(/^data:image\/(png|jpeg|webp);base64,/),mode:z.enum(['improve','same']).optional(),photos:followPhotos})]).optional(),
  // Facts of a course picked on either screen (date, time, place, link): usable on the post, not required.
  facts:z.string().max(2000).optional(),
  // The course name typed or picked on either screen: it must show on the post exactly as written.

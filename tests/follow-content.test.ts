@@ -293,3 +293,12 @@ test('the campaign stamp the image model drew is cleared before the file goes on
   const { channels } = await sharp(cleared).extract(box).toBuffer().then((b) => sharp(b).stats());
   assert.ok(channels[0].mean < 20, `the white copy is gone (red mean ${channels[0].mean})`);
 });
+
+test('a design redrawn the same way puts the person\'s own photo and certificate where its photos were', () => {
+  const prompt = followDesignPrompt({ blocks: BLOCKS, photos: '', canvasLabel: 'Feed', designAspect: 0.8, canvasAspect: 0.8, given: [{ label: 'Photo of the person', kind: 'person' }, { label: 'Certificate or document', kind: 'document' }] });
+  assert.match(prompt, /Change only the words and the photos/);
+  assert.match(prompt, /Image 2 is the Photo of the person: use this exact photo/);
+  assert.match(prompt, /Image 3 is the Certificate or document: a real document/);
+  assert.match(prompt, /No photo or person of Image 1 stays/);
+  assert.doesNotMatch(prompt, /Image 1 has no photos/);
+});
