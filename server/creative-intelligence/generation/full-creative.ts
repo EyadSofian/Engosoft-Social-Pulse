@@ -1161,6 +1161,21 @@ export const followQualityFor = (env: NodeJS.ProcessEnv = process.env): ImageQua
  * lines verbatim, facts only from them or Odoo), its campaign files kept, as one DesignDoc every size is laid out from.
  */
 /**
+ * A small upload (a face cropped from a certificate, a phone thumbnail) enlarged with a high-quality resampler and
+ * lightly sharpened, so it is not soft on the post. Pixels are only resampled: no AI, no retouching, the features
+ * are the person's own. Large photos are kept as they are.
+ */
+export async function enhancePhoto(input: Buffer, target = 1600): Promise<Buffer> {
+  const image = sharp(input).rotate();
+  const { width = 0, height = 0, orientation } = await image.metadata();
+  const [w, h] = orientation && orientation >= 5 ? [height, width] : [width, height];
+  const longest = Math.max(w, h);
+  if (!longest || longest >= target * 0.85) return image.png().toBuffer();
+  const scale = Math.min(4, target / longest);
+  return image.resize(Math.round(w * scale), Math.round(h * scale), { kernel: 'lanczos3' }).sharpen({ sigma: 0.9, m1: 0.5, m2: 2.2 }).png().toBuffer();
+}
+
+/**
  * The photos the person uploaded for a library design, as the values of its photo fields: matched by the field's
  * label, else by kind (a person's photo, a document). Each is saved as an upload, so every size and the Studio
  * place the same file, untouched.
@@ -1176,7 +1191,7 @@ export async function givenPhotoValues(template: BrandTemplate, follow: FollowDe
     const dir = mediaDir('uploads');
     mkdirSync(dir, { recursive: true });
     const id = randomUUID();
-    writeFileSync(resolve(dir, `${id}.png`), await sharp(readFileSync(photo.path)).rotate().png().toBuffer());
+    writeFileSync(resolve(dir, `${id}.png`), await enhancePhoto(readFileSync(photo.path)));
     out[field.key] = `/api/uploads/${id}.png`;
   }
   return out;

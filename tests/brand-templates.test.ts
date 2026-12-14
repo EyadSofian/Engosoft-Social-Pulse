@@ -105,7 +105,7 @@ test('two prices for two options are not written as an old and a new price', () 
 test('every idea of the certificate template lays out at every size, with the logo on its white tab', () => {
   const template = brandTemplate('brand-certificate')!;
   for (const postStyle of ['classic', 'band', 'badge', 'proof', 'card', 'type']) {
-    for (const photoFrame of ['circle', 'arch', 'wave', 'offset']) {
+    for (const photoFrame of ['rounded', 'circle', 'arch', 'wave', 'offset']) {
       for (const surface of template.surfaces) {
         for (const preset of sizes) {
           const svg = layoutBrandTemplate({ template, surface, measure, values: { ...brandSamples(template, 'ar'), postStyle, photoFrame }, canvas: { width: preset.width, height: preset.height, safe: preset.safe } });

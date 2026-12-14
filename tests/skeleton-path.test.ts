@@ -316,3 +316,14 @@ test('a layered template: the model paints only the background; the person, the 
   const [corner] = await stats(out.image, { left: FEED.width - 40, top: FEED.height - 40, width: 30, height: 30 });
   assert.ok(Math.abs(corner.mean - 0x10) < 25, `the corner is the painted background (red ${corner.mean})`);
 });
+
+test('a small uploaded photo is enlarged with a resampler only; a large one is kept as it is', async () => {
+  const { enhancePhoto } = await import('../server/creative-intelligence/generation/full-creative');
+  const small = await sharp({ create: { width: 224, height: 212, channels: 3, background: '#886644' } }).jpeg().toBuffer();
+  const big = await sharp({ create: { width: 1800, height: 1500, channels: 3, background: '#886644' } }).jpeg().toBuffer();
+  const s = await sharp(await enhancePhoto(small)).metadata();
+  assert.equal(Math.max(s.width!, s.height!), 896, 'four times at most');
+  assert.ok(Math.abs(s.width! / s.height! - 224 / 212) < 0.01, 'same shape');
+  const b = await sharp(await enhancePhoto(big)).metadata();
+  assert.deepEqual([b.width, b.height], [1800, 1500]);
+});

@@ -878,8 +878,14 @@ const certificate: Builder = (c, surface) => {
    */
   const portrait = (x: number, y: number, w: number, h: number) => {
     if (!person) return;
-    const frame = c.value('photoFrame') || 'circle', z = 0.06;
+    const frame = c.value('photoFrame') || 'rounded', z = 0.06;
     const photo = (px: number, py: number, pw: number, ph: number, clip: string) => c.image(person, px - pw * z, py - ph * z, pw * (1 + 2 * z), ph * (1 + 2 * z), 'xMidYMin slice', clip);
+    if (frame === 'rounded') {
+      // A rounded photo on a white mount with a soft shadow.
+      c.body.push(`<rect x="${n(x - 8 * c.s)}" y="${n(y - 8 * c.s)}" width="${n(w + 16 * c.s)}" height="${n(h + 16 * c.s)}" rx="${n(Math.min(w, h) * 0.14)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
+      photo(x, y, w, h, roundedClip(c, x, y, w, h, Math.min(w, h) * 0.12));
+      return;
+    }
     if (frame === 'circle') {
       const d = Math.min(w, h), r = d * 0.44, cx = x + w / 2, cy = y + h / 2, ring = d * 0.028;
       const clip = c.id('circle');
@@ -1075,26 +1081,28 @@ const certificate: Builder = (c, surface) => {
   const x0 = Math.max(c.m * 1.1, c.safe.left + c.m * 0.5), x1 = c.W - Math.max(c.m * 1.1, c.safe.right + c.m * 0.5), cx = c.W / 2;
   const bottom = c.story ? c.H - Math.max(c.H * 0.08, c.safe.bottom + c.m * 0.4) : c.H - Math.max(c.m * 0.9, c.safe.bottom + c.m * 0.5);
   const k = c.story ? 1.15 : 1;
-  let y = ltop + lh + c.m * 0.55;
-  y = panel(x0, x1, y, 62 * c.s * k, 'center') + c.m * 0.35;
+  // Clear room under the logo tab before the congratulations line, and between the words and the pictures.
+  let y = ltop + lh + c.m * 1.05;
+  y = panel(x0, x1, y, 62 * c.s * k, 'center') + c.m * 0.4;
   const af = balanced(achievement, as, { maxWidth: x1 - x0, maxLines: 2, max: 60 * c.s * k, leading: as.rtl ? 1.3 : 1.1 });
-  c.text(af, as, cx, y, 'center'); y += af.height + c.m * 0.5;
+  c.text(af, as, cx, y, 'center'); y += af.height + c.m * 0.85;
   const mf = c.fit(message, ms, { maxWidth: (x1 - x0) * 0.92, maxLines: 2, max: 28 * c.s * k, leading: ms.rtl ? 1.5 : 1.3 });
   const cf = closing ? c.fit(closing, cs, { maxWidth: x1 - x0, maxLines: 1, max: 36 * c.s * k }) : null;
   const under = (message ? mf.height + c.m * 0.35 : 0) + (cf ? cf.height + cf.size * 0.25 + 6 * c.s + c.m * 0.2 : 0);
-  // The photo and the certificate share one row at the same height, as large as the room allows; the spare height
-  // is shared around the row instead of being left at the bottom.
-  const gap = c.m * 0.45, room = Math.max(c.H * 0.14, bottom - y - under - c.m * 0.5);
-  const ph = Math.min(room, (x1 - x0 - gap) / (0.85 + DOC)), pw = ph * 0.85, cw = ph * DOC;
-  const spare = Math.max(0, room - ph);
+  // The certificate leads the row (it is the proof), as tall as the room allows; the person's photo is smaller beside
+  // it, centred on it. The spare height is shared around the row instead of being left at the bottom.
+  const P = 0.72, gap = c.m * 0.6, room = Math.max(c.H * 0.14, bottom - y - under - c.m * 0.85);
+  // A little width is kept back for the certificate's tilt, so its corner stays inside the margin.
+  const ch = Math.min(room, ((x1 - x0) * 0.93 - gap) / (DOC + P * 0.85)), cw = ch * DOC, ph = ch * P, pw = ph * 0.85;
+  const spare = Math.max(0, room - ch);
   y += spare * 0.45;
   const rowW = pw + gap + cw, rx = cx - rowW / 2;
   // Right to left the person leads from the right; in English from the left.
   const rtl = hs.rtl;
-  portrait(rtl ? rx + rowW - pw : rx, y, pw, ph);
-  card(rtl ? rx : rx + pw + gap, y, cw, ph);
+  portrait(rtl ? rx + rowW - pw : rx, y + (ch - ph) / 2, pw, ph);
+  card(rtl ? rx : rx + pw + gap, y, cw, ch);
   // The tilted certificate reaches a little below the row.
-  y += ph + cw * 0.05 + c.m * 0.45 + spare * 0.2;
+  y += ch + cw * 0.05 + c.m * 0.85 + spare * 0.2;
   if (message) { c.text(mf, ms, cx, y, 'center'); y += mf.height + c.m * 0.35; }
   wish(cx, y, x1 - x0, 36 * c.s * k, 'center');
   return c.svg(bg);
