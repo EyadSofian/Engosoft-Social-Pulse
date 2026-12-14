@@ -180,3 +180,19 @@ test('words printed on the certificate the person gave are not counted as stray 
   assert.deepEqual(kept.map((t) => t.text), ['تهانينا للأستاذ محمد', 'Extra slogan']);
   assert.equal(outsideDocuments(texts, []).length, 4, 'no document found: every word is checked');
 });
+
+test('two designs of an evolving design each get their own art direction, from different approaches', async () => {
+  const { ART_APPROACHES } = await import('../server/creative-intelligence/generation/art-direction');
+  const design = (await resolveFollowDesign({ name: 'cfm-congrats.jpg', dataUrl: await photoUrl(), photos: [{ label: 'Photo of the person', kind: 'person', dataUrl: await photoUrl() }] }, '00000000-0000-4000-8000-000000000204'))!;
+  const env = { OPENAI_API_KEY: 'test' } as NodeJS.ProcessEnv;
+  const seen = responses({
+    engosoft_follow_design_content: () => ({ language: 'ar', objective: 'Achievement', audience: 'Engineers', photos: '', blocks: BLOCKS.map((b) => ({ highlight: '', box: { x: 0.1, y: 0.1, width: 0.5, height: 0.1 }, ...b, was: b.was ?? '' })) }),
+    engosoft_art_direction: (body) => ({ ...DIRECTION, concept: /Approach for this design: (\w+)/.exec(body.input[0].content[0].text!)?.[1] ?? 'none' }),
+    engosoft_captions: () => ({ captionWriter: { caption: 'c', captions: { facebook: 'f', instagram: 'i', whatsapp: 'w', linkedin: 'l', tiktok: 't', snapchat: 's', youtube: 'y', website: 'web' } } }),
+  });
+  const { brief, captions } = await planFollowCreative('تهانينا للأستاذ محمد', design, 2, undefined, env, undefined, '', '', 1);
+  await captions;
+  assert.equal(seen.filter((s) => s.name === 'engosoft_art_direction').length, 2);
+  assert.deepEqual(brief.directions.map((d) => d.art?.concept), [ART_APPROACHES[1].split(':')[0].split(' ')[0], ART_APPROACHES[2].split(':')[0].split(' ')[0]]);
+  assert.notEqual(brief.directions[0].concept, brief.directions[1].concept);
+});

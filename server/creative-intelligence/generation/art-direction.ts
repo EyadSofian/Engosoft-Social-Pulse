@@ -52,10 +52,25 @@ export const artDirectionInstructions = (uploaded = false) => [
   'Improve freely: the hierarchy (what is seen first), the arrangement and sizes of the blocks, grouping, white space, a visual idea tied to the topic (for an engineering software course, a refined 3D model, a building section, a clean interface glimpse; never generic stock clichés), depth and light, and small premium details.',
   'When the person gave a photo of a person, it is the hero: plan the layout around it (cut out, framed, overlapping a shape, well lit) and never change who is in it. When they gave none, decide whether the post is stronger as a graphic or with an unnamed professional or a place (never a real identifiable person).',
   'When the person gave a document (a certificate, a score report, a letter), it is the proof: show the real document as a physical sheet with depth (tilted, framed or held in a soft shadow), big enough to recognise its logo and result, placed so it supports the person and the headline instead of competing with them. Its printed text stays exactly as it is and is never retyped as post copy.',
+  'Less is more: at most three visual groups (the person, the words, the proof), each with clear space around it; merge or shrink the minor lines instead of scattering them. Other organisations\' logos (a certifying body such as IFMA or PMI) are never drawn as artwork outside a given document: name them in the post\'s type.',
+  'When an approach is given for this design, build the post that way: it is what makes this design different from the others made with it.',
   'An achievement or congratulations post (a certificate passed, an award) is about the person: their photo, the achievement name and the certifying body lead; a short warm line follows; the mood is proud and celebratory but still premium (light, depth, a subtle accent), never confetti clip-art or cheap stickers.',
   'Never add words, numbers, prices, dates, names or claims; never drop or reword a block; no fake UI text or extra logos.',
   'Write each field as short, concrete instructions an image model can follow (positions in plain words such as "top right, about a third of the width"), in English.',
 ].join('\n');
+
+/**
+ * Different ways to build the same post, so the designs of one run are real alternatives instead of the same plan
+ * drawn twice. Each run starts at a different one (`approachFor`), so "make it again" explores further.
+ */
+export const ART_APPROACHES = [
+  'Portrait hero: the person is the dominant element, cut out cleanly and large (about half the canvas, on one side, from the chest up), with the headline set big beside them; the document is a smaller card overlapping the lower corner as proof.',
+  'Editorial and airy: a light, calm canvas with generous white space; the type leads (the achievement name set very large), the person in a clean circular or arched frame, the document as a neat card below; very few graphic elements.',
+  'Premium stage: a deep brand-blue background with a soft spotlight and subtle depth; the person and the document side by side like an award moment, with a gentle glow behind them and crisp light type; one orange accent.',
+  'Bold split: the canvas divided by one clean diagonal or vertical edge into a solid brand-blue panel holding the words and a light panel holding the person; the document bridges the two panels with a real shadow.',
+] as const;
+/** The approach for design `index` of a run: consecutive designs take consecutive approaches, from a start the run picks. */
+export const approachFor = (index: number, start = 0) => ART_APPROACHES[(start + index) % ART_APPROACHES.length];
 
 const KIND_NAMES: Record<PhotoKind, string> = { person: 'photo of the person', document: 'document', photo: 'photo' };
 
@@ -64,7 +79,7 @@ const photoInputs = (design: FollowDesign) => (design.photos ?? []).flatMap((p) 
   try { return [{ type: 'input_image' as const, image_url: `data:image/jpeg;base64,${readFileSync(p.path).toString('base64')}`, detail: 'low' as const }]; } catch { return []; }
 });
 
-export async function planArtDirection(input: { design: FollowDesign; request: string; blocks: CopyBlock[]; photos: string; env: NodeJS.ProcessEnv }): Promise<ArtDirection> {
+export async function planArtDirection(input: { design: FollowDesign; request: string; blocks: CopyBlock[]; photos: string; env: NodeJS.ProcessEnv; /** One of ART_APPROACHES, when the run makes several designs. */ approach?: string }): Promise<ArtDirection> {
   const { design, env } = input;
   const given = (design.photos ?? []).map((p) => `${p.label} (${KIND_NAMES[p.kind ?? 'person']})`);
   return openAIJson<ArtDirection>({
@@ -75,6 +90,7 @@ export async function planArtDirection(input: { design: FollowDesign; request: s
         `Template: ${design.name}.${design.structure ? ` ${design.structure}` : ''}`,
         `What the person asked for: ${input.request}`,
         `The post's blocks, each to appear exactly once with exactly these words: ${input.blocks.filter((b) => b.text).map((b) => `${b.role} (${b.kind}): «${b.text}»`).join('; ')}`,
+        ...(input.approach ? [`Approach for this design: ${input.approach}`] : []),
         given.length ? `Photos the person gave (they are attached after the template): ${given.join(', ')}.` : `No photo was given.${input.photos ? ` The copywriter suggested: ${input.photos}.` : ''}`,
       ].join('\n\n') },
       { type: 'input_image', image_url: followDataUrl(design), detail: 'high' },

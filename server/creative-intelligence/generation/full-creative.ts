@@ -32,7 +32,7 @@ import { fillTemplateValues } from './template-fill.js';
 import { designDocFromTemplate, designWords, type DesignDoc } from '../../../src/domain/design-doc.js';
 import type { BrandTemplate } from '../../../src/domain/brand-templates.js';
 import { clearArtworkSpots, clearBoxes, followDesignPrompt, followImage, followPhotoImages, followPrompt, placeArtworks, placeOwnLogo, sameShape, type FollowDesign } from './follow-design.js';
-import { evolveDesignPrompt, planArtDirection, type ArtDirection } from './art-direction.js';
+import { approachFor, ART_APPROACHES, evolveDesignPrompt, planArtDirection, type ArtDirection } from './art-direction.js';
 import { TYPE_HIERARCHY, typeStyle } from './type-hierarchy.js';
 import { followCaptions, followCopy, planFollowContent } from './follow-content.js';
 import { highlightPhrase, storyLayout, storyZones, TYPESET_VERSION, typesetCreative, type TypesetPlan, type TypesetResult } from '../typography/typeset.js';
@@ -89,6 +89,8 @@ export interface CreativeDirectionPlan {
   /** Design-engine runs: the theme, the creative idea and every design decision for this direction. */
   theme?: ThemeId;
   engine?: { strategy: StrategyDecision['themeDirector']['directions'][number]; design: DesignDecision };
+  /** A followed design that evolves: this design's own art direction (each design of the run takes another approach). */
+  art?: ArtDirection;
 }
 export interface CreativeBriefPlan {
   language: 'ar' | 'en';
@@ -745,7 +747,7 @@ export async function produceDirection(input: {
   const canvasAspect = spec.output.width / spec.output.height;
   const sameAsDesign = Boolean(followed && sameShape(followed.aspect, canvasAspect));
   // A template that evolves is redrawn from its art direction: its blocks do not keep the template's places.
-  const artPlan = following && input.follow?.evolve ? brief.follow?.direction : undefined;
+  const artPlan = following && input.follow?.evolve ? direction.art ?? brief.follow?.direction : undefined;
   const pinned = sameAsDesign && !artPlan;
   // The person's own photos (a person, a certificate) go to the image model as images, whether the design evolves or is redrawn.
   const given = following && input.follow ? followPhotoImages(input.follow) : [];
@@ -1223,16 +1225,19 @@ export async function produceSkeletonDirection(input: { provider: CreativeImageP
  * (follow-content.ts), one direction per requested design (each an attempt at the same redraw), and the captions
  * started alongside the image.
  */
-export async function planFollowCreative(prompt: string, follow: FollowDesign, count: number, context: VerifiedCourseContext | undefined, env: NodeJS.ProcessEnv, onDesigning?: () => void, picked = '', course = ''): Promise<{ brief: CreativeBriefPlan; captions: Promise<StrategyDecision['captionWriter'] | null> }> {
+export async function planFollowCreative(prompt: string, follow: FollowDesign, count: number, context: VerifiedCourseContext | undefined, env: NodeJS.ProcessEnv, onDesigning?: () => void, picked = '', course = '', /** Which approach the first design takes (ART_APPROACHES). */ approachStart = 0): Promise<{ brief: CreativeBriefPlan; captions: Promise<StrategyDecision['captionWriter'] | null> }> {
   const facts = [
     ...(context ? [`Course: ${context.facts.title.value}`, ...factLines(context), ...(context.facts.registrationUrl ? [`Registration: ${context.facts.registrationUrl.value}`] : [])] : []),
     ...picked.split('\n').map((line) => line.trim()).filter(Boolean),
   ];
   const { content, notes } = await planFollowContent({ design: follow, request: prompt, facts, env, course });
   // A template that evolves gets an art director's plan for this content; without one it is redrawn as it is.
-  const direction = follow.evolve
-    ? await planArtDirection({ design: follow, request: prompt, blocks: content.blocks, photos: content.photos, env }).catch((error) => { notes.push(`Art direction could not be planned (${error instanceof Error ? error.message : String(error)}); the template was followed as it is.`); return undefined; })
-    : undefined;
+  // Several designs of an evolving design each get their own plan, from a different approach, so they are real alternatives.
+  const plans = follow.evolve
+    ? await Promise.all(Array.from({ length: count }, (_, i) => planArtDirection({ design: follow, request: prompt, blocks: content.blocks, photos: content.photos, env, ...(count > 1 ? { approach: approachFor(i, approachStart) } : {}) })
+      .catch((error) => { notes.push(`Art direction${count > 1 ? ` for design ${i + 1}` : ''} could not be planned (${error instanceof Error ? error.message : String(error)}); the template was followed as it is.`); return undefined; })))
+    : [];
+  const direction = plans.find(Boolean);
   onDesigning?.();
   const house = houseLogo() ?? { mark: 'lockup' as LogoMark, corner: 'top-left' as Corner };
   const same = 'As the chosen design';
@@ -1243,7 +1248,10 @@ export async function planFollowCreative(prompt: string, follow: FollowDesign, c
     directions: Array.from({ length: count }, (_, i) => ({ id: `d${i + 1}`, name: follow.name, concept: `${follow.name}, redrawn with the new words${content.photos ? ' and photos' : ''}`, subject: content.photos || same, composition: same, palette: same, typography: same, mood: same, logoMark: house.mark, logoCorner: house.corner })),
     follow: { photos: content.photos, notes, ...(direction ? { direction } : {}) },
   };
-  if (direction) brief.directions = brief.directions.map((d) => ({ ...d, concept: direction.concept, composition: direction.composition, subject: direction.visual, palette: direction.background, mood: direction.details }));
+  if (direction) brief.directions = brief.directions.map((d, i) => {
+    const art = plans[i] ?? direction;
+    return { ...d, concept: art.concept, composition: art.composition, subject: art.visual, palette: art.background, mood: art.details, art };
+  });
   return { brief, captions: followCaptions({ request: prompt, content, facts: [...(course.trim() ? [`Course: ${course.trim()}`] : []), ...facts], env }).catch(() => null) };
 }
 
@@ -1269,7 +1277,7 @@ export async function generateFullCreative(request: FullCreativeRequest, env = p
   // A template that evolves is planned by an art director and redrawn; only an exact one is laid out by code.
   const skeleton = follow && !follow.evolve && skeletonPathFor(env) ? skeletonTemplate(follow.templateId) : undefined;
   const planned = skeleton && follow ? await planSkeletonCreative(request, follow, skeleton, count, context, env, () => onProgress?.({ stage: 'designing' })) : null;
-  const followed = planned ?? (follow ? await planFollowCreative(request.prompt, follow, count, context, env, () => onProgress?.({ stage: 'designing' }), request.facts, request.course) : null);
+  const followed = planned ?? (follow ? await planFollowCreative(request.prompt, follow, count, context, env, () => onProgress?.({ stage: 'designing' }), request.facts, request.course, parseInt(requestId.slice(0, 2), 16) % ART_APPROACHES.length) : null);
   const designDoc = planned?.doc;
   // Read from the person's request only, not the campaign brief (its slogan is quoted too, but is not post copy).
   const userText = userTextOf(request.prompt);
