@@ -29,6 +29,8 @@ export interface FollowDesign {
   artworks?: FollowArtwork[];
   /** For a library design: the background picked (light or blue), for paths that lay the template out again. */
   surface?: BrandSurface;
+  /** The person chose that background themselves: it is kept, not left to the AI reading the request. */
+  surfacePicked?: boolean;
   /** The design's own logo kit (the 50/50 campaign's older lockup), placed instead of the official logo. */
   logo?: FollowArtwork & { kit?: BrandKitId };
   /**
@@ -123,7 +125,7 @@ async function resolveDesign(input: FollowDesignInput, requestId: string): Promi
     const blocks = template.inputs.filter((input) => input.type !== 'photo').map((input) => `${input.label.en}: «${input.sample.ar}»`).join('; ');
     const logoFile = template.logo && kitFilePath(template.logo.kit);
     const logo = template.logo && logoFile && existsSync(logoFile) ? { key: 'logo', path: logoFile, place: template.logo.place, says: 'ENGO SOFT', kit: template.logo.kit } : undefined;
-    return existsSync(path) ? { name: template.name.en, path, surface: input.surface ?? template.surfaces[template.surfaces.length - 1], structure: `${template.brief} Its text inputs, with the words they hold in the image: ${blocks}.`, templateId: template.id, ...(artworks.length ? { artworks } : {}), ...(logo ? { logo } : {}), ...(template.exact ? {} : { evolve: true }) } : undefined;
+    return existsSync(path) ? { name: template.name.en, path, surface: input.surface ?? template.surfaces[template.surfaces.length - 1], ...(input.surface ? { surfacePicked: true } : {}), structure: `${template.brief} Its text inputs, with the words they hold in the image: ${blocks}.`, templateId: template.id, ...(artworks.length ? { artworks } : {}), ...(logo ? { logo } : {}), ...(template.exact || template.layered ? {} : { evolve: true }) } : undefined;
   }
   const match = /^data:image\/(png|jpeg|webp);base64,(.+)$/.exec(input.dataUrl);
   if (!match) return undefined;

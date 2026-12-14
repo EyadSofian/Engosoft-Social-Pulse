@@ -39,6 +39,8 @@ const ownKit = (template: BrandTemplate) => {
   return { src: file.src, ratio: file.ratio, maxWidth: maxDrawWidth(kit, file) };
 };
 
+/** Group ids of a layered template's SVG: the background, and everything set on it. */
+export const BACKDROP = 'layer-backdrop', CONTENT = 'layer-content';
 const esc = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n = (value: number) => Math.round(value * 10) / 10;
 
@@ -134,7 +136,10 @@ class Ctx {
     // direction="ltr" on the root: an inline preview sits in a right-to-left page and would inherit it, which
     // anchors every text without its own direction from the wrong side (the price over its currency, the website
     // off the left edge). Exported PNGs render standalone and already default to left-to-right.
-    return `<svg xmlns="http://www.w3.org/2000/svg" width="${this.W}" height="${this.H}" viewBox="0 0 ${this.W} ${this.H}" direction="ltr"><defs>${this.defs.join('')}</defs>${background}${this.body.join('')}</svg>`;
+    // A layered template keeps its background apart from everything on it: the AI finish repaints only the
+    // background, and the content (shapes, photos, words, logo) goes back on top exactly as laid out.
+    const [bg, body] = this.input.template.layered ? [`<g id="${BACKDROP}">${background}</g>`, `<g id="${CONTENT}">${this.body.join('')}</g>`] : [background, this.body.join('')];
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${this.W}" height="${this.H}" viewBox="0 0 ${this.W} ${this.H}" direction="ltr"><defs>${this.defs.join('')}</defs>${bg}${body}</svg>`;
   }
 }
 
@@ -825,10 +830,22 @@ const certificate: Builder = (c, surface) => {
   c.image(file.src, Math.max(c.m, c.safe.left + c.m * 0.5), ltop, lw, lh, 'xMidYMid meet');
   const headline = c.value('headline'), achievement = c.value('achievement'), message = c.value('message'), closing = c.value('closing');
   const person = c.value('personPhoto'), paper = c.value('certificate');
-  const hs = c.style(headline, 800, C.white), as = c.style(achievement, 800, dark ? C.white : C.deep);
-  const ms = c.style(message, 500, dark ? '#E5ECFF' : C.grey), cs = c.style(closing, 700, dark ? C.white : C.blue);
+  // One family per script (Almarai for Arabic), and the brand weights: only the congratulations line is heavy, the
+  // achievement bold, the warm line regular, the wish medium.
+  const hs = c.style(headline, 800, C.white), as = c.style(achievement, 700, dark ? C.white : C.deep);
+  const ms = c.style(message, 400, dark ? '#E5ECFF' : C.grey), cs = c.style(closing, 600, dark ? C.white : C.blue);
   const shadow = c.id('shadow');
   c.defs.push(`<filter id="${shadow}" x="-15%" y="-15%" width="130%" height="140%"><feDropShadow dx="0" dy="${n(10 * c.s)}" stdDeviation="${n(14 * c.s)}" flood-color="#001BB7" flood-opacity="0.28"/></filter>`);
+  /** Two lines of about the same length instead of one long line over a lone word («بنجاح!»). */
+  const balanced = (text: string, style: TextStyle, opts: Parameters<Ctx['fit']>[2]) => {
+    const f = c.fit(text, style, opts);
+    if (f.lines.length !== 2 || c.width(f.lines[1], style, f.size) > f.width * 0.45) return f;
+    for (let k = 0.92; k >= 0.6; k -= 0.04) {
+      const g = c.fit(text, style, { ...opts, maxWidth: opts.maxWidth * k, max: f.size, min: f.size });
+      if (g.lines.length === 2 && c.width(g.lines[1], style, g.size) >= g.width * 0.45) return g;
+    }
+    return f;
+  };
   /** The congratulations line in a rounded deep-blue panel; returns its bottom. */
   const panel = (x0: number, x1: number, top: number, max: number, align: 'start' | 'center') => {
     const pad = max * 0.42;
@@ -839,18 +856,58 @@ const certificate: Builder = (c, surface) => {
     c.text(f, hs, align === 'center' ? bx + w / 2 : hs.rtl ? bx + w - pad : bx + pad, top + pad * 0.62, align);
     return top + h;
   };
-  /** The real certificate as a slightly tilted white card with a shadow. */
+  /**
+   * The real certificate as a slightly tilted white card with a shadow. The tilt is on each element, not a group,
+   * so the picture can be lifted out and placed on its own (the layered finish places it from its file).
+   */
   const card = (x: number, y: number, w: number, h: number) => {
     if (!paper) return;
-    const cx = x + w / 2, cy = y + h / 2;
-    c.body.push(`<g transform="rotate(-4 ${n(cx)} ${n(cy)})"><rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
-    c.image(paper, x + w * 0.04, y + h * 0.03, w * 0.92, h * 0.94, 'xMidYMid meet');
-    c.body.push('</g>');
+    const tilt = `rotate(-4 ${n(x + w / 2)} ${n(y + h / 2)})`;
+    c.body.push(`<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="#FFFFFF" filter="url(#${shadow})" transform="${tilt}"/>`);
+    c.body.push(`<image href="${esc(paper)}" x="${n(x + w * 0.04)}" y="${n(y + h * 0.03)}" width="${n(w * 0.92)}" height="${n(h * 0.94)}" preserveAspectRatio="xMidYMid meet" transform="${tilt}"/>`);
   };
+  /**
+   * The person's real photo in the frame picked (photoFrame): a circle with brand rings, an arch, the brand's wavy
+   * frame, or a rounded photo with a blue shape behind it. The photo is only cropped and placed, never retouched;
+   * it is drawn a little larger than its frame so a thin border around an uploaded crop does not show.
+   */
   const portrait = (x: number, y: number, w: number, h: number) => {
     if (!person) return;
-    c.body.push(`<rect x="${n(x - 8 * c.s)}" y="${n(y - 8 * c.s)}" width="${n(w + 16 * c.s)}" height="${n(h + 16 * c.s)}" rx="${n(Math.min(w, h) * 0.14)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
-    c.image(person, x, y, w, h, 'xMidYMin slice', roundedClip(c, x, y, w, h, Math.min(w, h) * 0.12));
+    const frame = c.value('photoFrame') || 'circle', z = 0.06;
+    const photo = (px: number, py: number, pw: number, ph: number, clip: string) => c.image(person, px - pw * z, py - ph * z, pw * (1 + 2 * z), ph * (1 + 2 * z), 'xMidYMin slice', clip);
+    if (frame === 'circle') {
+      const d = Math.min(w, h), r = d * 0.44, cx = x + w / 2, cy = y + h / 2, ring = d * 0.028;
+      const clip = c.id('circle');
+      c.defs.push(`<clipPath id="${clip}"><circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r)}"/></clipPath>`);
+      c.body.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r + ring * 1.6)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
+      photo(cx - r, cy - r, 2 * r, 2 * r, clip);
+      // A brand-blue ring around the white one, and an orange arc over its top right.
+      const R = r + ring * 3.4, arc = 2 * Math.PI * R;
+      c.body.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R)}" fill="none" stroke="${C.blue}" stroke-width="${n(ring)}"/>`);
+      c.body.push(`<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(R)}" fill="none" stroke="${C.orange}" stroke-width="${n(ring * 1.1)}" stroke-linecap="round" stroke-dasharray="${n(arc * 0.16)} ${n(arc)}" transform="rotate(-80 ${n(cx)} ${n(cy)})"/>`);
+      return;
+    }
+    if (frame === 'arch') {
+      const aw = Math.min(w, h * 0.82), ah = h, ax = x + (w - aw) / 2, rr = aw / 2;
+      const path = `M ${n(ax)} ${n(y + ah)} L ${n(ax)} ${n(y + rr)} A ${n(rr)} ${n(rr)} 0 0 1 ${n(ax + aw)} ${n(y + rr)} L ${n(ax + aw)} ${n(y + ah)} Z`;
+      const clip = c.id('arch');
+      c.defs.push(`<clipPath id="${clip}"><path d="${path}"/></clipPath>`);
+      const off = aw * 0.05;
+      c.body.push(`<path d="${path}" fill="${C.blue}" transform="translate(${n(-off)} ${n(off)})"/>`, `<path d="${path}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
+      photo(ax, y, aw, ah, clip);
+      c.body.push(`<path d="${path}" fill="none" stroke="#FFFFFF" stroke-width="${n(aw * 0.025)}"/>`);
+      return;
+    }
+    if (frame === 'wave') {
+      photo(x, y, w, h, wavyFrame(c, x, y, w, h));
+      return;
+    }
+    // offset: a rounded photo with a solid brand-blue shape behind it and a small orange dot.
+    const off = Math.min(w, h) * 0.06, rad = Math.min(w, h) * 0.14;
+    c.body.push(`<rect x="${n(x - off)}" y="${n(y + off)}" width="${n(w)}" height="${n(h)}" rx="${n(rad)}" fill="${C.blue}"/>`);
+    c.body.push(`<rect x="${n(x - 6 * c.s)}" y="${n(y - 6 * c.s)}" width="${n(w + 12 * c.s)}" height="${n(h + 12 * c.s)}" rx="${n(rad)}" fill="#FFFFFF" filter="url(#${shadow})"/>`);
+    photo(x, y, w, h, roundedClip(c, x, y, w, h, rad * 0.9));
+    c.body.push(`<circle cx="${n(x + w - off * 0.2)}" cy="${n(y + off * 0.2)}" r="${n(off * 0.7)}" fill="${C.orange}"/>`);
   };
   /** The closing wish with a short orange underline; returns its bottom. */
   const wish = (x: number, top: number, maxWidth: number, max: number, align: 'start' | 'center') => {
@@ -872,7 +929,7 @@ const certificate: Builder = (c, surface) => {
     const x0 = split + c.m * 0.4, x1 = c.W - Math.max(c.m * 1.2, c.safe.right + c.m * 0.5);
     let y = top;
     y = panel(x0, x1, y, 58 * c.s, 'start') + c.m * 0.4;
-    const af = c.fit(achievement, as, { maxWidth: x1 - x0, maxLines: 2, max: 64 * c.s, leading: as.rtl ? 1.3 : 1.1 });
+    const af = balanced(achievement, as, { maxWidth: x1 - x0, maxLines: 2, max: 64 * c.s, leading: as.rtl ? 1.3 : 1.1 });
     c.text(af, as, c.edge(as, x0, x1), y); y += af.height + c.m * 0.4;
     const mf = c.fit(message, ms, { maxWidth: x1 - x0, maxLines: 2, max: 28 * c.s, leading: ms.rtl ? 1.5 : 1.3 });
     if (message) { c.text(mf, ms, c.edge(ms, x0, x1), y); y += mf.height + c.m * 0.4; }
@@ -885,7 +942,7 @@ const certificate: Builder = (c, surface) => {
   const k = c.story ? 1.15 : 1;
   let y = ltop + lh + c.m * 0.55;
   y = panel(x0, x1, y, 62 * c.s * k, 'center') + c.m * 0.35;
-  const af = c.fit(achievement, as, { maxWidth: x1 - x0, maxLines: 2, max: 60 * c.s * k, leading: as.rtl ? 1.3 : 1.1 });
+  const af = balanced(achievement, as, { maxWidth: x1 - x0, maxLines: 2, max: 60 * c.s * k, leading: as.rtl ? 1.3 : 1.1 });
   c.text(af, as, cx, y, 'center'); y += af.height + c.m * 0.5;
   const mf = c.fit(message, ms, { maxWidth: (x1 - x0) * 0.92, maxLines: 2, max: 28 * c.s * k, leading: ms.rtl ? 1.5 : 1.3 });
   const cf = closing ? c.fit(closing, cs, { maxWidth: x1 - x0, maxLines: 1, max: 36 * c.s * k }) : null;

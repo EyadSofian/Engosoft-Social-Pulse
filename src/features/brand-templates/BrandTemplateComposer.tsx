@@ -304,6 +304,7 @@ export function BrandTemplateComposer({ template, initialPrompt = '', onClose }:
         {hint}
       </div>;
     }
+    if (input.key === 'photoFrame') return <label key={input.key} className="ui-field">{label}<select className="mc-select" value={values[input.key] || 'circle'} onChange={(e) => set(input.key, e.target.value)}><option value="circle">{t('Circle with brand rings', 'دايرة بحلقات البراند')}</option><option value="arch">{t('Arch', 'قوس')}</option><option value="wave">{t('Brand wavy frame', 'الإطار المموج بتاع البراند')}</option><option value="offset">{t('Blue shape behind', 'شكل أزرق وراها')}</option></select></label>;
     if (input.key === 'labelColor') return <label key={input.key} className="ui-field">{label}<select className="mc-select" value={values[input.key] || 'blue'} onChange={(e) => set(input.key, e.target.value)}><option value="blue">{t('Blue', 'أزرق')}</option><option value="orange">{t('Orange', 'برتقالي')}</option></select></label>;
     const common = { className: 'ui-input', dir: 'auto' as const, value: values[input.key] ?? '', maxLength: input.maxChars, placeholder: input.sample.ar, onChange: (e: { target: { value: string } }) => set(input.key, e.target.value) };
     return <label key={input.key} className="ui-field">{label}{input.type === 'multiline' ? <textarea rows={3} {...common} /> : <input {...common} />}{hint}</label>;

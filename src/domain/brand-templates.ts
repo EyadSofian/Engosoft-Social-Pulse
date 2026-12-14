@@ -66,6 +66,12 @@ export interface BrandTemplate {
    * point: AI plans a stronger post for the content and redraws it in the same brand world.
    */
   exact?: boolean;
+  /**
+   * AI never draws this design's words or the person's photos: code lays it out in the brand fonts with the real
+   * photos and documents exactly as uploaded, and the image model only paints the art under it (the layered
+   * finish). For posts about a real person, where a redrawn face or invented body would be wrong.
+   */
+  layered?: boolean;
 }
 
 const REF = (n: string) => `/brand-references/post-${n}.jpg`;
@@ -186,6 +192,7 @@ export const BRAND_TEMPLATES: BrandTemplate[] = [
     surfaces: ['light', 'blue'],
     brief: 'Achievement post: a congratulations line with the person\'s name, the achievement (the certification and the body that grants it, «CFM من IFMA»), one or two warm lines of pride from Engosoft and a short closing wish; the person\'s real photo leads and the real certificate is shown as proof.',
     logo: { kit: 'engo-soft-old', place: { x: 0.045, y: 0.04, width: 0.24, height: 0.08 } },
+    layered: true,
     inputs: [
       { key: 'headline', type: 'text', label: t('سطر التهنئة بالاسم', 'Congratulations with the name'), hint: t('مثل: تهانينا للأستاذ محمد', 'e.g. Congratulations, Mohamed'), required: true, fact: true, maxChars: 34, sample: t('تهانينا للمهندس أحمد', 'Congratulations, Ahmed') },
       { key: 'achievement', type: 'text', label: t('الإنجاز', 'Achievement'), hint: t('الشهادة والجهة، مثل: على اجتياز اختبار شهادة CFM من IFMA بنجاح!', 'The certification and its body'), required: true, fact: true, maxChars: 60, sample: t('على اجتياز اختبار شهادة PMP من PMI بنجاح!', 'On passing the PMP exam from PMI!') },
@@ -193,6 +200,7 @@ export const BRAND_TEMPLATES: BrandTemplate[] = [
       { key: 'certificate', type: 'photo', label: t('صورة الشهادة', 'Certificate'), hint: t('ارفع الشهادة أو نتيجة الاختبار زي ما هي', 'Upload the certificate or score report as it is'), required: true, photo: { kind: 'document', aspect: 1.35 }, sample: t('/post-assets/certificate-sample.jpg', '/post-assets/certificate-sample.jpg') },
       { key: 'message', type: 'multiline', label: t('رسالة الفخر', 'Message of pride'), ai: true, maxChars: 110, sample: t('فخورين بإنجازك، وسعداء بكون إنجوسوفت جزءًا من رحلتك المهنية.', 'Proud of your achievement, and glad Engosoft was part of your journey.') },
       { key: 'closing', type: 'text', label: t('أمنية ختامية', 'Closing wish'), ai: true, maxChars: 30, sample: t('مزيد من النجاح دائمًا', 'More success, always') },
+      { key: 'photoFrame', type: 'text', label: t('شكل صورة الشخص', 'Photo frame'), hint: t('دايرة، قوس، إطار مموج، أو صورة بشكل أزرق وراها', 'Circle, arch, wavy frame, or a blue shape behind'), maxChars: 8, sample: t('circle', 'circle') },
     ],
   },
   {

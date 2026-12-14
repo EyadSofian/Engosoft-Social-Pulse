@@ -255,3 +255,64 @@ test('layered finish: art that moved the shapes or drew letters where the words 
   assert.equal(out.shipped, 'skeleton');
   assert.match(out.notes.join(' '), /something was drawn/);
 });
+
+test('a layered template takes the layered finish whatever CREATIVE_PATH says; its real person and certificate are placed, never painted', async () => {
+  const { finishOf, fixedHrefs } = await import('../server/creative-intelligence/generation/skeleton');
+  const certificate = brandTemplate('brand-certificate')!;
+  assert.equal(finishOf(certificate, {} as NodeJS.ProcessEnv), 'layered');
+  assert.equal(finishOf(brandTemplate('brand-instructor'), {} as NodeJS.ProcessEnv), null);
+  // Not an evolving template: the AI never redraws it.
+  const follow = (await resolveFollowDesign({ templateId: 'brand-certificate' }, '00000000-0000-4000-8000-000000000301'))!;
+  assert.equal(follow.evolve, undefined);
+  const values = brandSamples(certificate, 'ar');
+  const doc = designDocFromTemplate(certificate, values, 'light');
+  const hrefs = fixedHrefs(doc);
+  assert.ok(hrefs.includes(values.personPhoto), 'the person is a fixed file');
+  assert.ok(hrefs.includes(values.certificate), 'the certificate is a fixed file');
+  const sk = await skeletonFor(doc, { width: 1080, height: 1080 });
+  assert.deepEqual(sk.slots, [], 'nothing is left for the model to draw');
+  // The model's image has neither the person nor the certificate; both come back on top from their files.
+  const bareSvg = (await import('../server/creative-intelligence/render/template-render')).layoutOnServer({ template: certificate, values, surface: 'light', canvas: { width: 1080, height: 1080 } });
+  const { onlyFixed, withoutFixed } = await import('../server/creative-intelligence/generation/skeleton');
+  assert.ok(!withoutFixed(bareSvg, hrefs).includes(values.personPhoto));
+  const lifted = onlyFixed(bareSvg, hrefs);
+  assert.match(lifted, new RegExp(`href="${values.certificate}"[^>]*transform="rotate\\(-4`), 'the certificate keeps its tilt when lifted');
+  // An empty person field is not painted by the model either.
+  const empty = await skeletonFor(designDocFromTemplate(certificate, { ...values, personPhoto: '' }, 'light'), { width: 1080, height: 1080 });
+  assert.deepEqual(empty.slots, []);
+});
+
+test('the photos the person uploaded fill the library design\'s photo fields, by label or by kind', async () => {
+  const { givenPhotoValues } = await import('../server/creative-intelligence/generation/full-creative');
+  const photo = async (hex: string) => `data:image/png;base64,${(await sharp({ create: { width: 300, height: 300, channels: 3, background: hex } }).png().toBuffer()).toString('base64')}`;
+  const follow = (await resolveFollowDesign({ templateId: 'brand-certificate', photos: [{ label: 'Certificate', kind: 'document', dataUrl: await photo('#ffffff') }, { label: 'Someone', kind: 'person', dataUrl: await photo('#884422') }] }, '00000000-0000-4000-8000-000000000302'))!;
+  const values = await givenPhotoValues(brandTemplate('brand-certificate')!, follow);
+  assert.match(values.certificate, /^\/api\/uploads\/[0-9a-f-]{36}\.png$/);
+  assert.match(values.personPhoto, /^\/api\/uploads\/[0-9a-f-]{36}\.png$/);
+});
+
+test('a layered template: the model paints only the background; the person, the certificate and every word are the exact layout on top', async () => {
+  const certificate = brandTemplate('brand-certificate')!;
+  const values = brandSamples(certificate, 'ar');
+  const doc = designDocFromTemplate(certificate, values, 'blue');
+  const sk = await skeletonFor(doc, FEED);
+  assert.ok(sk.backdrop, 'the background is kept apart');
+  responses({});
+  const { calls, provider } = fakeModel({ colour: '#1030a0' });
+  const out = await produceSkeleton({ doc, canvas: FEED, provider, quality: 'high', topic: 'تهنئة', env: { ...ENV, CREATIVE_PATH: '' } as NodeJS.ProcessEnv, finish: 'layered' });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].prompt, /Paint the finished background only/);
+  assert.match(calls[0].prompt, /no people, faces/);
+  assert.equal(out.shipped, 'finish', out.notes.join('; '));
+  // Everything the layout set is on top, pixel for pixel: the person's photo area equals the exact layout's.
+  const { layoutOnServer, rasterizeLayout } = await import('../server/creative-intelligence/render/template-render');
+  const box = (() => { const m = new RegExp(`<image href="${values.personPhoto}" x="([\\d.]+)" y="([\\d.]+)" width="([\\d.]+)" height="([\\d.]+)"`).exec(layoutOnServer({ template: certificate, values, surface: 'blue', canvas: FEED }))!; const [x, y, w, h] = [+m[1], +m[2], +m[3], +m[4]]; return { left: Math.round(x + w * 0.3), top: Math.round(y + h * 0.3), width: Math.round(w * 0.4), height: Math.round(h * 0.4) }; })(); // the middle of the photo, inside any frame
+  const exact = (await rasterizeLayout(layoutOnServer({ template: certificate, values, surface: 'blue', canvas: FEED }))).png;
+  const [a, b] = await Promise.all([sharp(exact).extract(box).removeAlpha().raw().toBuffer(), sharp(out.image).extract(box).removeAlpha().raw().toBuffer()]);
+  let same = 0;
+  for (let i = 0; i < a.length; i++) if (Math.abs(a[i] - b[i]) <= 2) same++;
+  assert.ok(same / a.length > 0.995, `the person's photo is untouched (${same}/${a.length})`);
+  // The background is the model's: a corner far from the content shows its colour, softened.
+  const [corner] = await stats(out.image, { left: FEED.width - 40, top: FEED.height - 40, width: 30, height: 30 });
+  assert.ok(Math.abs(corner.mean - 0x10) < 25, `the corner is the painted background (red ${corner.mean})`);
+});
