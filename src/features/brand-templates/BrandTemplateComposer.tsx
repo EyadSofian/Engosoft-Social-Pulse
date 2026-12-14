@@ -76,6 +76,7 @@ const EXAMPLES: Record<string, string> = {
   'brand-offer': 'عرض الجمعة البيضاء خصم 50% على دورات إدارة المشروعات، 2500 ريال بدل 5000',
   'brand-campaign-offer': 'عرض الخمسين خمسين على دورة PMP، السعر 700 ريال بدل 1,400',
   'brand-carousel': 'الشريحة 02: خطوات الحصول على شهادة PMP',
+  'brand-certificate': 'تهانينا للأستاذ محمد على اجتياز اختبار شهادة CFM من IFMA بنجاح! فخورين بإنجازك، وسعداء بكون إنجوسوفت جزءًا من رحلتك المهنية. مزيد من النجاح دائمًا',
 };
 const examplePrompt = (template: BrandTemplate) => EXAMPLES[template.id] ?? template.description.ar;
 
@@ -198,8 +199,10 @@ export function BrandTemplateComposer({ template, initialPrompt = '', onClose }:
       const photos = (await Promise.all(template.inputs.filter((i) => i.type === 'photo' && i.photo?.kind !== 'artwork' && values[i.key]).map(async (i) => {
         const src = values[i.key];
         const dataUrl = src.startsWith('data:') ? src : await fetch(src).then((r) => (r.ok ? r.blob() : Promise.reject(new Error('photo')))).then(asDataUrl).catch(() => '');
-        return /^data:image\/(png|jpeg|webp);base64,/.test(dataUrl) ? { label: i.label.en, dataUrl } : null;
-      }))).filter((p): p is { label: string; dataUrl: string } => p !== null);
+        // A person is kept exactly, a certificate is shown as the real paper, a place or object is used as it is.
+        const kind = i.photo?.kind === 'document' ? 'document' as const : i.photo?.kind === 'scene' ? 'photo' as const : 'person' as const;
+        return /^data:image\/(png|jpeg|webp);base64,/.test(dataUrl) ? { label: i.label.en, kind, dataUrl } : null;
+      }))).filter((p): p is { label: string; kind: 'person' | 'document' | 'photo'; dataUrl: string } => p !== null);
       const body = await api<{ jobId: string; requestId?: string }>('/api/ai/full-creative', { body: fullCreativeBody({ prompt: request, format, directions: 1, followDesign: { templateId: template.id, surface, ...(photos.length ? { photos } : {}) }, facts, course: asksCourse ? course : undefined }) });
       setActiveCreative({ jobId: body.jobId, requestId: body.requestId ?? '', prompt: request, platforms, sizes: chosenIds, format, startedAt: new Date().toISOString(), status: 'running' });
       setAiRun({ jobId: body.jobId, requestId: body.requestId ?? '', prompt: request });

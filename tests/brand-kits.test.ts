@@ -46,8 +46,9 @@ test('the old lockup is a raster capped at 1.25× its width; official files are 
   assert.equal(brandKit('nonsense' as never).id, 'official');
 });
 
-test('the 50/50 template uses the old kit; every other template uses the official one', () => {
-  for (const template of BRAND_TEMPLATES) assert.equal(templateKit(template).id, template.id === 'brand-campaign-offer' ? 'engo-soft-old' : 'official', template.id);
+test('the 50/50 and the certificate congratulations templates use the old kit; every other template uses the official one', () => {
+  const old = ['brand-campaign-offer', 'brand-certificate'];
+  for (const template of BRAND_TEMPLATES) assert.equal(templateKit(template).id, old.includes(template.id) ? 'engo-soft-old' : 'official', template.id);
 });
 
 test('placeLogo with an official box is exactly the verified compositor', async () => {

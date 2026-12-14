@@ -36,15 +36,27 @@ export interface FollowDesign {
    * plans a stronger post for the content and the image model redraws it in the same brand world.
    */
   evolve?: boolean;
-  /** Photos the person uploaded for the design (an instructor's photo), saved beside the run. */
+  /** Photos the person uploaded for the design (an instructor's photo, a certificate), saved beside the run. */
   photos?: FollowPhoto[];
+  /** The person's own file, not a library design: a reference to learn from, not one of the company's templates. */
+  uploaded?: boolean;
 }
 
-/** A photo the person gave for the post: what it is (the field's label) and the saved file. */
-export interface FollowPhoto { label: string; path: string }
-export interface FollowPhotoInput { label: string; dataUrl: string }
+/**
+ * What a photo the person gave is, which decides how the image model treats it: a person (kept exactly, cut out and
+ * made the hero), a document (a certificate or score report shown as the real paper, its print untouched) or any
+ * other photo (a place, a product, an event).
+ */
+export type PhotoKind = 'person' | 'document' | 'photo';
+/** A photo the person gave for the post: what it is (the field's label), its kind and the saved file. */
+export interface FollowPhoto { label: string; path: string; kind?: PhotoKind }
+export interface FollowPhotoInput { label: string; dataUrl: string; kind?: PhotoKind }
 
-export type FollowDesignInput = ({ templateId: string; surface?: BrandSurface } | { name: string; dataUrl: string }) & { photos?: FollowPhotoInput[] };
+/**
+ * A library design, or the person's own file. An own file is improved by default (`improve`: an art director plans
+ * a stronger post in its spirit); `same` redraws its layout exactly with the new words.
+ */
+export type FollowDesignInput = ({ templateId: string; surface?: BrandSurface } | { name: string; dataUrl: string; mode?: 'improve' | 'same' }) & { photos?: FollowPhotoInput[] };
 
 /** The person's photos saved beside the run as JPEGs of at most 1536 px; ones that are not images are skipped. */
 export async function saveFollowPhotos(photos: FollowPhotoInput[] | undefined, requestId: string): Promise<FollowPhoto[]> {
@@ -57,14 +69,34 @@ export async function saveFollowPhotos(photos: FollowPhotoInput[] | undefined, r
     const path = resolve(dir, `photo-${i + 1}.jpg`);
     try {
       writeFileSync(path, await sharp(Buffer.from(match[2], 'base64')).rotate().flatten({ background: '#ffffff' }).resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 92 }).toBuffer());
-      saved.push({ label: photo.label.slice(0, 80) || 'Photo', path });
+      saved.push({ label: photo.label.slice(0, 80) || 'Photo', path, ...(photo.kind ? { kind: photo.kind } : {}) });
     } catch { /* not an image */ }
   }
   return saved;
 }
 
 /** The person's photos for the image model, in order (Image 2, 3…). */
-export const followPhotoImages = (design: FollowDesign) => (design.photos ?? []).filter((p) => existsSync(p.path)).map((p) => ({ data: readFileSync(p.path), mime: 'image/jpeg' as const, label: p.label }));
+export const followPhotoImages = (design: FollowDesign) => (design.photos ?? []).filter((p) => existsSync(p.path)).map((p) => ({ data: readFileSync(p.path), mime: 'image/jpeg' as const, label: p.label, kind: p.kind ?? 'person' as PhotoKind }));
+
+/**
+ * What the image model does with each photo the person gave, numbered from `first` (Image 2 when the design is
+ * Image 1). A person is never redrawn into someone else; a document keeps its own print, which is not post copy.
+ */
+export function givenPhotosGuide(photos: { label: string; kind?: PhotoKind }[], first = 2): string {
+  if (!photos.length) return '';
+  const line = (p: { label: string; kind?: PhotoKind }, i: number) => {
+    const image = `Image ${first + i} is the ${p.label}`;
+    switch (p.kind ?? 'person') {
+      case 'document':
+        return `${image}: a real document. Show this exact document in the design as a physical sheet (slightly tilted or framed, with a soft natural shadow, large enough to recognise), keeping its layout, logos, seals, colours and printed text exactly as they are in the image. Its printed text belongs to the document and is not post copy: do not rewrite, translate, enlarge or add to it, and never print a word of it outside the document. Nothing covers its seal or its main result.`;
+      case 'photo':
+        return `${image}: use this exact photo in the design as planned (cropped, framed or blended into the layout), without changing what it shows.`;
+      default:
+        return `${image}: use this exact photo as the hero, as planned above. Keep the person exactly as they are (face, features, hair, skin, beard, clothes); you may cut them out, crop, light and place them, never redraw, beautify or replace them, and never add a second person.`;
+    }
+  };
+  return `PHOTOS\n${photos.map(line).join('\n')}`;
+}
 
 /**
  * The library design's reference image, or the uploaded file saved beside the run as a JPEG of at most 1600 px
@@ -101,7 +133,7 @@ async function resolveDesign(input: FollowDesignInput, requestId: string): Promi
   try {
     writeFileSync(path, await sharp(Buffer.from(match[2], 'base64')).flatten({ background: '#ffffff' }).resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 95 }).toBuffer());
   } catch { return undefined; }
-  return { name: input.name.slice(0, 120) || 'uploaded design', path };
+  return { name: input.name.slice(0, 120) || 'uploaded design', path, uploaded: true, ...(input.mode === 'same' ? {} : { evolve: true }) };
 }
 
 /** The design as a data URL for the copywriter. Library references and saved uploads are JPEGs. */
@@ -132,7 +164,7 @@ const KIND_WORDS: Record<CopyBlock['kind'], string> = { headline: 'headline', li
  * Artwork placed from files (a campaign stamp, a hashtag) is left as clean background at its spot on a canvas of
  * the same shape; on another shape the design is rearranged and that artwork is not drawn.
  */
-export function followDesignPrompt(input: { blocks: CopyBlock[]; photos: string; canvasLabel: string; designAspect: number; canvasAspect: number; artworks?: FollowArtwork[] }): string {
+export function followDesignPrompt(input: { blocks: CopyBlock[]; photos: string; canvasLabel: string; designAspect: number; canvasAspect: number; artworks?: FollowArtwork[]; /** Photos the person gave (Image 2, 3…): they replace the design's photos. */ given?: { label: string; kind?: PhotoKind }[] }): string {
   const same = sameShape(input.designAspect, input.canvasAspect);
   const shown = input.blocks.filter((b) => b.text);
   const dropped = input.blocks.filter((b) => !b.text && b.was);
@@ -146,12 +178,14 @@ export function followDesignPrompt(input: { blocks: CopyBlock[]; photos: string;
     'A finished, publish-ready social media post for Engosoft, an engineering and professional training company. Crisp, sharp, print-quality finish: clean edges on every letter and shape, no blur, no smudged or melted details, no noise or compression artefacts.',
     `CANVAS\n${input.canvasLabel}`,
     'DESIGN TO COPY — Image 1',
-    `Image 1 is the design the user chose. Redraw it exactly as the next post of the same series: the same composition, the same place, size, angle and style of every block, the same background colour and texture, the same typography (weight, size and colour of each line), the same highlight colours, and the same graphic elements in the same places (tapes, tickets, tags, icons, dots, lines and decorative shapes). Change only the words${input.photos ? ' and the photos' : ''}; a person comparing the two should see the same design with new text.`,
+    `Image 1 is the design the user chose. Redraw it exactly as the next post of the same series: the same composition, the same place, size, angle and style of every block, the same background colour and texture, the same typography (weight, size and colour of each line), the same highlight colours, and the same graphic elements in the same places (tapes, tickets, tags, icons, dots, lines and decorative shapes). Change only the words${input.photos || input.given?.length ? ' and the photos' : ''}; a person comparing the two should see the same design with new text.`,
     same ? '' : 'Image 1 has a different shape from this canvas: keep its style, blocks and elements, and rearrange them to fit this canvas the way its designer would. Never stretch, squash, crop or pad it.',
     `TEXT — each block once, exactly as written, and no other words\n${lines.join('\n')}`,
     dropped.length ? `Remove these blocks of Image 1 and close the gap: ${dropped.map((b) => `«${b.was}»`).join(', ')}.` : '',
     'No word, number, price or name of Image 1 stays unless it is written above. A longer line may take two lines or slightly smaller type inside its block; never drop, cut or abbreviate a word. Arabic reads right to left with every letter correctly joined and spelled exactly as given; digits and currency signs exactly as written. A price shows only what is written above: if Image 1 has a currency sign or word beside a price and the new text has none, leave it out.',
-    input.photos ? `PHOTOS\nReplace every photo or person in Image 1 with: ${input.photos}. Real, believable people with natural faces and hands; no identifiable public figures.` : 'PHOTOS\nImage 1 has no photos: keep it graphic, with no new photos or people.',
+    input.given?.length
+      ? `${givenPhotosGuide(input.given)}\nThey take the place of the photos or people in Image 1, at the same spots and in the same style of frame or cut-out; a document goes where it reads best beside them. No photo or person of Image 1 stays.`
+      : input.photos ? `PHOTOS\nReplace every photo or person in Image 1 with: ${input.photos}. Real, believable people with natural faces and hands; no identifiable public figures.` : 'PHOTOS\nImage 1 has no photos: keep it graphic, with no new photos or people.',
     `LOGO${artworks.length && same ? ' AND CAMPAIGN ARTWORK' : ''}\nDo not draw the Engosoft logo or any logo or wordmark: leave the spot where Image 1 has its logo as clean background; the logo is placed there afterwards from its file.${artworks.length ? (same
       ? ` The campaign artwork of Image 1 is placed afterwards from its file at the same spot: ${artworks.map((a) => `«${a.says || a.key}» at ${spot(a.place)}`).join('; ')}. Leave each of those areas as clean background and do not draw that lettering.`
       : ` Do not draw Image 1's campaign artwork (${artworks.map((a) => `«${a.says || a.key}»`).join(', ')}).`) : ''}`,
