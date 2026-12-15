@@ -182,3 +182,45 @@ test('a piece-by-piece upload that is not an MP4 is refused and frees the slot',
   assert.equal(again.status, 201); await fetch(`${path}/${(await again.json()).uploadId}`, { method: 'DELETE' });
   assert.equal((await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bytes: 300 * 1024 * 1024 }) })).status, 413);
 });
+/** What an iPhone records: a QuickTime `ftyp`, landscape frames and a 90° display matrix for a portrait video. */
+function iphoneMov() {
+  const mvhd = Buffer.alloc(100); mvhd.writeUInt32BE(600, 12); mvhd.writeUInt32BE(600 * 12, 16);
+  const tkhd = Buffer.alloc(84); tkhd.writeInt32BE(0, 40); tkhd.writeInt32BE(65536, 44); tkhd.writeInt32BE(-65536, 52); tkhd.writeInt32BE(0, 56); tkhd.writeInt32BE(0x40000000, 72);
+  tkhd.writeUInt32BE(1920 * 65536, 76); tkhd.writeUInt32BE(1080 * 65536, 80);
+  return Buffer.concat([box('ftyp', Buffer.from('qt  \0\0\0\0qt  ')), box('wide', Buffer.alloc(0)), box('mdat', Buffer.alloc(64)), box('moov', Buffer.concat([box('mvhd', mvhd), box('trak', box('tkhd', tkhd))]))]);
+}
+test('an iPhone MOV is kept as MOV, measured upright, and passes the publishing checks', async () => {
+  const id = await content(), bytes = iphoneMov();
+  assert.equal((await inspectMP4File(await (async () => { const p = join(root, 'probe.mov'); await writeFile(p, bytes); return p; })())).container, 'mov');
+  const saved = await attachVideoStream(id, Readable.from([bytes]), bytes.length);
+  assert.equal(saved.mimeType, 'video/quicktime');
+  assert.deepEqual([saved.width, saved.height, saved.duration], [1080, 1920, 12], 'the rotation matrix turns 1920×1080 frames into a portrait video');
+  assert.deepEqual(await readFile(join(root, 'social', `${saved.id}.mov`)), bytes, 'the file is kept byte for byte');
+  assert.deepEqual(await readdir(join(root, 'social', '.incoming')), []);
+  const prepared = { ...saved, file: join(root, 'social', `${saved.id}.mov`) };
+  for (const provider of ['instagram', 'facebook', 'youtube'] as const)
+    assert.doesNotThrow(() => media.validateMedia(provider, { contentId: id, accountId: 'a', kind: 'video', media: [saved], mode: 'direct', consent: true, privacy: 'public', categoryId: '22', madeForKids: false }, [prepared], 'Caption'));
+  assert.doesNotThrow(() => media.validateMedia('instagram', { contentId: id, accountId: 'a', kind: 'story', media: [saved], mode: 'direct', consent: true }, [prepared], ''), 'an upright 9:16 iPhone video can be a Story');
+});
+test('a QuickTime file without ftyp is read; other containers are refused', async () => {
+  const mvhd = Buffer.alloc(100); mvhd.writeUInt32BE(1000, 12); mvhd.writeUInt32BE(5000, 16);
+  const tkhd = Buffer.alloc(84); tkhd.writeUInt32BE(1080 * 65536, 76); tkhd.writeUInt32BE(1920 * 65536, 80);
+  const classic = Buffer.concat([box('moov', Buffer.concat([box('mvhd', mvhd), box('trak', box('tkhd', tkhd))])), box('mdat', Buffer.alloc(16))]);
+  const id = await content(), saved = await attachVideoStream(id, Readable.from([classic]), classic.length);
+  assert.equal(saved.mimeType, 'video/quicktime'); assert.equal(saved.duration, 5);
+  const webm = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(60)]);
+  await assert.rejects(attachVideoStream(await content(), Readable.from([webm]), webm.length));
+  assert.deepEqual(await readdir(join(root, 'social', '.incoming')), []);
+});
+test('retention moves a MOV to the recovery bin like an MP4', async () => {
+  const id = await content('published'), bytes = iphoneMov(), file = join(root, 'social', `${randomUUID()}.mov`);
+  const assetId = file.slice(-40, -4); await writeFile(file, bytes);
+  await db.run('INSERT INTO social_media(id,content_id,path,metadata_json,created_at) VALUES(?,?,?,?,?)', [assetId, id, file, JSON.stringify({ type: 'video', mimeType: 'video/quicktime', bytes: bytes.length, url: `/api/social/assets/${assetId}` }), old]);
+  await job(id);
+  await setSetting('storage.retention', { enabled: true, publishedDays: 30, trashDays: 7 });
+  try {
+    await runStorageMaintenance(now);
+    assert.equal((await db.get<{ storage_state: string }>('SELECT storage_state FROM social_media WHERE id=?', [assetId]))!.storage_state, 'quarantined');
+    assert.deepEqual(await readFile(join(root, 'social', '.trash', `${assetId}.mov`)), bytes);
+  } finally { await setSetting('storage.retention', { enabled: false, publishedDays: 30, trashDays: 7 }); }
+});

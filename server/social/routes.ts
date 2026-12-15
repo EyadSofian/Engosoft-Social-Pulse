@@ -188,13 +188,13 @@ export function registerSocialRoutes(app:express.Express) {
   const item=await getContent(String(req.params.id));if(!item||!canEdit(req.user!,item))return res.status(403).end();
   if(!userCan(req.user!,'design.video'))return res.status(403).json({error:'رفع الريلز والفيديو ليس ضمن صلاحياتك.',code:'forbidden'});
   if(!contentIsMutable(item))return res.status(409).json({error:'Return content for review before changing approved media.'});
-  if(!req.is('video/mp4'))return res.status(400).json({error:'Upload an MP4 file.'});
+  if(!req.is(['video/mp4','video/quicktime']))return res.status(400).json({error:'Upload an MP4 or MOV file.'});
   req.setTimeout(120_000,()=>req.destroy());
   try {res.json(await attachVideoStream(item.id,req,req.header('content-length')?Number(req.header('content-length')):undefined));}
-  catch(e){if(!res.destroyed)res.status(e instanceof StorageError?e.status:400).json({error:e instanceof StorageError?e.message:'Use a standard MP4 export with duration and resolution metadata, up to 200 MB.',code:e instanceof StorageError?e.code:'invalid_video'});}
+  catch(e){if(!res.destroyed)res.status(e instanceof StorageError?e.status:400).json({error:e instanceof StorageError?e.message:'Use a standard MP4 or MOV video with duration and resolution metadata, up to 200 MB.',code:e instanceof StorageError?e.code:'invalid_video'});}
  });
  // Large videos go up in pieces: start, send each piece, then finish. See video-upload.ts.
- const videoError=(res:express.Response,e:unknown)=>{if(!res.destroyed)res.status(e instanceof StorageError?e.status:400).json({error:e instanceof StorageError?e.message:'Use a standard MP4 export with duration and resolution metadata, up to 200 MB.',code:e instanceof StorageError?e.code:'invalid_video'});};
+ const videoError=(res:express.Response,e:unknown)=>{if(!res.destroyed)res.status(e instanceof StorageError?e.status:400).json({error:e instanceof StorageError?e.message:'Use a standard MP4 or MOV video with duration and resolution metadata, up to 200 MB.',code:e instanceof StorageError?e.code:'invalid_video'});};
  app.post('/api/social/content/:id/video/uploads',async(req,res)=>{
   const item=await getContent(String(req.params.id));if(!item||!canEdit(req.user!,item))return res.status(403).end();
   if(!userCan(req.user!,'design.video'))return res.status(403).json({error:'رفع الريلز والفيديو ليس ضمن صلاحياتك.',code:'forbidden'});

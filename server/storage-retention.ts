@@ -17,7 +17,7 @@ const exists = async (path: string) => { try { return (await lstat(path)).isFile
 function safePath(asset: Asset) {
   if (!/^[0-9a-f-]{36}$/.test(asset.id)) throw new Error('Invalid media ID.');
   const expected = mediaDir('social', basename(asset.path));
-  if (resolve(asset.path) !== expected || !new RegExp(`^${asset.id}\\.(mp4|jpg)$`).test(basename(asset.path))) throw new Error('Unexpected media path.');
+  if (resolve(asset.path) !== expected || !new RegExp(`^${asset.id}\\.(mp4|mov|jpg)$`).test(basename(asset.path))) throw new Error('Unexpected media path.');
   return expected;
 }
 const trashPath = (asset: Asset) => mediaDir('social', '.trash', basename(safePath(asset)));

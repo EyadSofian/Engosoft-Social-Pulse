@@ -1,7 +1,8 @@
 import { CampaignPicker } from '../../features/campaigns/Campaigns';
 import { ScheduleComposer } from '../../features/schedule/ScheduleComposer';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight, CalendarDays, Check, Coins, Film, GraduationCap, ImagePlus, Layers, LayoutTemplate, Send, Sparkles, Upload, Wand2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, CalendarDays, Check, Coins, Film, GraduationCap, ImagePlus, Layers, LayoutTemplate, Plus, Send, Sparkles, Upload, Wand2, X } from 'lucide-react';
+import { CAROUSEL_MAX_WIDTH, carouselIssues, MAX_UPLOAD_IMAGES, uploadedCreative } from '../../domain/upload-carousel';
 import { CaptionsEditor, type Captions } from '../../features/content/CaptionsEditor';
 import { PublishHere, SavedHere } from '../../features/publishing/PublishHere';
 import { ReelMode } from '../../features/reels/ReelMode';
@@ -55,6 +56,25 @@ const OBJECTIVES: { value: Objective | 'auto'; ar: string; en: string }[] = [
 const asDataUrl = (file: Blob) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file);
 });
+/** A picked image with its size, read once so the carousel checks and the upload need no second decode. */
+interface UploadImage { name: string; dataUrl: string; width: number; height: number }
+async function readImage(file: File): Promise<UploadImage> {
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  try { return { name: file.name, dataUrl: await asDataUrl(file), width: bitmap.width, height: bitmap.height }; } finally { bitmap.close(); }
+}
+/** A carousel image no wider than Instagram takes; narrower images are sent unchanged. */
+async function fitWidth(image: UploadImage, max: number): Promise<string> {
+  if (image.width <= max) return image.dataUrl;
+  const bitmap = await createImageBitmap(await (await fetch(image.dataUrl)).blob(), { imageOrientation: 'from-image' });
+  try {
+    const canvas = Object.assign(document.createElement('canvas'), { width: max, height: Math.round((image.height * max) / image.width) });
+    const context = canvas.getContext('2d');
+    if (!context) return image.dataUrl;
+    context.fillStyle = '#ffffff'; context.fillRect(0, 0, canvas.width, canvas.height);
+    context.imageSmoothingQuality = 'high'; context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.95);
+  } finally { bitmap.close(); }
+}
 function detectPlatforms(prompt: string): CreativePlatform[] {
   const text = prompt.toLowerCase();
   const found: CreativePlatform[] = [];
@@ -279,7 +299,7 @@ export function CreationHomePage() {
         <span className="create-method__icon" data-tone="violet"><Film size={22} /></span>
         <b>{t('Upload a Reel', 'ارفع ريل / فيديو')}</b>
         <small>{t('A finished vertical video for Instagram, Facebook, TikTok, Snapchat or YouTube Shorts.', 'فيديو عمودي جاهز لإنستجرام وفيسبوك وتيك توك وسناب ويوتيوب شورتس.')}</small>
-        <em>{t('MP4, 9:16, up to 200 MB', 'MP4، 9:16، لحد 200 ميجابايت')}</em>
+        <em>{t('MP4 or iPhone MOV, 9:16, up to 200 MB', 'MP4 أو MOV الآيفون، 9:16، لحد 200 ميجابايت')}</em>
       </button>}
       {!ways.length && <p className="u-sm u-muted">{t('No way of creating posts is part of your permissions yet. Ask an administrator.', 'لا توجد طريقة إنشاء ضمن صلاحياتك بعد. اطلبها من مسؤول النظام.')}</p>}
     </div>}
@@ -501,7 +521,8 @@ function UploadMode() {
   const { can } = useAuth();
   const publisher = can('content.publish') || can('content.schedule');
   const input = useRef<HTMLInputElement>(null);
-  const [image, setImage] = useState<string | null>(null);
+  /** One image is a post; two or more are a carousel, published in this order. */
+  const [images, setImages] = useState<UploadImage[]>([]);
   // A post made for a plan row starts with the row's title.
   const [title, setTitle] = useState(() => readPostPlan().slotTitle ?? '');
   const [captions, setCaptions] = useState<Captions>({});
@@ -514,28 +535,39 @@ function UploadMode() {
   const [message, setMessage] = useState('');
   /** The saved post: saving again updates it instead of making a second one. */
   const [created, setCreated] = useState<string | null>(null);
-  const [uploaded, setUploaded] = useState<string | null>(null);
+  const [uploaded, setUploaded] = useState<string[] | null>(null);
   const [publishing, setPublishing] = useState<string | null>(null);
   const [saved, setSaved] = useState<'' | 'draft' | 'sent'>('');
-  const pick = async (file: File | undefined) => {
-    if (!file) return;
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { setMessage(t('Use a PNG, JPEG or WebP image.', 'استخدم صورة PNG أو JPEG أو WebP.')); return; }
-    if (file.size > 12_000_000) { setMessage(t('The image is larger than 12 MB.', 'الصورة أكبر من 12 ميجابايت.')); return; }
-    setMessage(''); setImage(await asDataUrl(file)); setUploaded(null); setCreated(null); setSaved('');
-    if (!title.trim()) setTitle(file.name.replace(/\.[a-z]+$/i, '').replace(/[-_]+/g, ' '));
+  /** Any change to the images makes the next save a new post with the new images. */
+  const changeImages = (next: UploadImage[]) => { setImages(next); setUploaded(null); setCreated(null); setSaved(''); };
+  const pick = async (files: File[]) => {
+    if (!files.length) return;
+    if (files.some((file) => !/^image\/(png|jpeg|webp)$/.test(file.type))) { setMessage(t('Use PNG, JPEG or WebP images.', 'استخدم صور PNG أو JPEG أو WebP.')); return; }
+    if (files.some((file) => file.size > 12_000_000)) { setMessage(t('An image is larger than 12 MB.', 'في صورة أكبر من 12 ميجابايت.')); return; }
+    const room = MAX_UPLOAD_IMAGES - images.length;
+    if (files.length > room) { setMessage(t(`A carousel takes up to ${MAX_UPLOAD_IMAGES} images.`, `الكاروسيل بياخد لحد ${MAX_UPLOAD_IMAGES} صور.`)); if (room <= 0) return; }
+    setMessage('');
+    try { changeImages([...images, ...(await Promise.all(files.slice(0, Math.max(0, room)).map(readImage)))]); }
+    catch { setMessage(t('Could not read the image.', 'تعذّرت قراءة الصورة.')); return; }
+    if (!title.trim()) setTitle(files[0].name.replace(/\.[a-z]+$/i, '').replace(/[-_]+/g, ' '));
   };
+  const move = (from: number, to: number) => { if (to < 0 || to >= images.length) return; const next = [...images]; const [item] = next.splice(from, 1); next.splice(to, 0, item); changeImages(next); };
+  const issues = carouselIssues(platforms, images);
   const toggle = (platform: CreativePlatform) => setPlatforms((current) => current.includes(platform) ? current.filter((value) => value !== platform) : [...current, platform]);
   /** Saves the post (once) with what is on screen and returns its id. */
   const save = async (): Promise<string | null> => {
-    if (!image) { setMessage(t('Choose the image first.', 'اختر الصورة أولًا.')); return null; }
+    if (!images.length) { setMessage(t('Choose the image first.', 'اختر الصورة أولًا.')); return null; }
     if (title.trim().length < 2) { setMessage(t('Give the post a short title.', 'اكتب عنوانًا قصيرًا للمنشور.')); return null; }
     if (!platforms.length) { setMessage(t('Choose at least one platform.', 'اختر منصة واحدة على الأقل.')); return null; }
     setMessage('');
     const text = Object.fromEntries(platforms.map((platform) => [platform, captions[platform]?.trim() ?? '']).filter(([, value]) => value));
     if (created) { await api(`/api/content/${created}`, { method: 'PATCH', body: { title: title.trim(), channels: platforms, captions: text } }); return created; }
-    const url = uploaded ?? (await api<{ url: string }>('/api/uploads', { body: { dataUrl: image } })).url;
-    setUploaded(url);
-    const item = await api<{ id: string }>('/api/content', { body: { ...takePostPlan(), title: title.trim(), channels: platforms, captions: text, creative: { requestId: 'upload', directionId: 'upload', imageUrl: url, directionName: 'Uploaded design' } } });
+    const carousel = images.length > 1;
+    const urls = uploaded ?? [];
+    // One at a time, so a carousel never sends ten large images at once; a retry skips those already sent.
+    for (const image of images.slice(urls.length)) urls.push((await api<{ url: string }>('/api/uploads', { body: { dataUrl: carousel ? await fitWidth(image, CAROUSEL_MAX_WIDTH) : image.dataUrl } })).url);
+    setUploaded(urls);
+    const item = await api<{ id: string }>('/api/content', { body: { ...takePostPlan(), title: title.trim(), channels: platforms, captions: text, creative: uploadedCreative(urls, images) } });
     setCreated(item.id);
     return item.id;
   };
@@ -551,10 +583,26 @@ function UploadMode() {
   };
   const locked = saved === 'sent';
   return <section className="create-upload glass">
-    <input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => void pick(event.target.files?.[0])} />
-    <button type="button" className="create-upload__drop" onClick={() => input.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void pick(event.dataTransfer.files[0]); }}>
-      {image ? <img src={image} alt="" /> : <><ImagePlus size={28} /><b>{t('Choose or drop the image', 'اختر الصورة أو اسحبها هنا')}</b><small>PNG · JPEG · WebP</small></>}
-    </button>
+    <input ref={input} hidden type="file" multiple accept="image/png,image/jpeg,image/webp" onChange={(event) => { void pick(Array.from(event.target.files ?? [])); event.target.value = ''; }} />
+    <div className="create-upload__media">
+      <button type="button" className="create-upload__drop" disabled={locked} onClick={() => input.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!locked) void pick(Array.from(event.dataTransfer.files)); }}>
+        {images.length ? <img src={images[0].dataUrl} alt="" /> : <><ImagePlus size={28} /><b>{t('Choose or drop the images', 'اختر الصور أو اسحبها هنا')}</b><small>{t(`One image is a post; 2 to ${MAX_UPLOAD_IMAGES} are a carousel · PNG · JPEG · WebP`, `صورة واحدة = بوست، من 2 لـ ${MAX_UPLOAD_IMAGES} = كاروسيل · PNG · JPEG · WebP`)}</small></>}
+      </button>
+      {images.length > 0 && <div className="create-upload__pages">
+        <p className="u-xs u-muted">{images.length > 1 ? t(`Carousel of ${images.length} images, published in this order. The first is the cover.`, `كاروسيل ${images.length} صور، هيتنشروا بالترتيب ده. الأولى هي الغلاف.`) : t('One image. Add more to make a carousel.', 'صورة واحدة. زوّد صور علشان تبقى كاروسيل.')}</p>
+        <ol>
+          {images.map((image, index) => <li key={`${image.name}-${index}`}>
+            <img src={image.dataUrl} alt="" /><span className="u-tnum">{index + 1}</span>
+            <div>
+              <button type="button" disabled={locked || index === 0} onClick={() => move(index, index - 1)} aria-label={t('Earlier', 'قبلها')}><ArrowLeft size={13} className="u-flip" /></button>
+              <button type="button" disabled={locked || index === images.length - 1} onClick={() => move(index, index + 1)} aria-label={t('Later', 'بعدها')}><ArrowRight size={13} className="u-flip" /></button>
+              <button type="button" disabled={locked} onClick={() => changeImages(images.filter((_, i) => i !== index))} aria-label={t(`Remove ${image.name}`, `شيل ${image.name}`)}><X size={13} /></button>
+            </div>
+          </li>)}
+          {images.length < MAX_UPLOAD_IMAGES && !locked && <li><button type="button" className="create-upload__add" onClick={() => input.current?.click()} aria-label={t('Add images', 'زوّد صور')}><Plus size={18} /></button></li>}
+        </ol>
+      </div>}
+    </div>
     <div className="create-upload__form u-stack">
       <label className="ui-field"><span className="ui-field__label">{t('Title', 'العنوان')}</span><input className="ui-input" value={title} disabled={locked} onChange={(event) => setTitle(event.target.value)} dir="auto" placeholder={t('e.g. CFM course — November cohort', 'مثال: دورة CFM — دفعة نوفمبر')} /></label>
       <div className="ui-field"><span className="ui-field__label">{t('Platforms', 'المنصات')}</span>
@@ -565,6 +613,7 @@ function UploadMode() {
           ? <CaptionsEditor channels={platforms} value={captions} onChange={setCaptions} readOnly={locked} onBusy={setCaptionBusy} ai={{ facts: `عنوان المنشور: ${title.trim() || 'منشور من Engosoft'}` }} />
           : <p className="u-sm u-muted">{t('Choose a platform to write its caption.', 'اختار منصة علشان تكتب نصها.')}</p>}
       </div>
+      {issues.map((issue) => <p key={issue.en} className="u-sm create-upload__note">{t(issue.en, issue.ar)}</p>)}
       {message && <p role="alert" className="creative-home__error">{message}</p>}
       <div className="create-upload__actions">
         {publisher

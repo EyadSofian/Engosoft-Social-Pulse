@@ -1,18 +1,26 @@
 import type { VideoFacts } from '../../domain/reels';
+import { inspectVideoContainer } from '../../domain/video-container';
 
 const once = (video: HTMLVideoElement, event: string) => new Promise<void>((resolve, reject) => {
   const done = () => { video.removeEventListener(event, done); video.removeEventListener('error', fail); resolve(); };
-  const fail = () => { video.removeEventListener(event, done); video.removeEventListener('error', fail); reject(new Error('The browser could not read this video. Export it as a standard MP4 (H.264).')); };
+  const fail = () => { video.removeEventListener(event, done); video.removeEventListener('error', fail); reject(new Error('The browser could not read this video. Export it as a standard MP4 (H.264), or upload a cover image.')); };
   video.addEventListener(event, done);
   video.addEventListener('error', fail);
 });
 
-/** Duration and size as the browser reads them; the server checks the MP4 again on upload. */
+/**
+ * Duration and size read from the file's own headers, the way the server reads them after upload. An iPhone MOV
+ * in HEVC that this browser cannot play (Chrome on Windows) is still measured and uploaded; only its preview and
+ * frame covers are missing, and a cover image can be uploaded instead.
+ */
 export async function readVideo(file: File): Promise<{ facts: VideoFacts; url: string }> {
-  const url = URL.createObjectURL(file);
-  const video = Object.assign(document.createElement('video'), { preload: 'metadata', muted: true, src: url });
-  await once(video, 'loadedmetadata');
-  return { url, facts: { duration: video.duration, width: video.videoWidth, height: video.videoHeight, bytes: file.size } };
+  const read = async (at: number, length: number) => new Uint8Array(await file.slice(at, at + length).arrayBuffer());
+  let facts: VideoFacts;
+  try {
+    const { width, height, duration } = await inspectVideoContainer(read, file.size);
+    facts = { duration, width, height, bytes: file.size };
+  } catch { throw new Error('This video could not be read. Use an MP4 or an iPhone MOV.'); }
+  return { url: URL.createObjectURL(file), facts };
 }
 
 /** Evenly spaced stills from the video, at most 1080 px wide, to pick the cover from. */
