@@ -38,7 +38,7 @@ import { DEFAULT_ENGINE_SETTINGS, type EngineSettings } from '../../domain/desig
 import { BRAND_TEMPLATES, brandTemplate } from '../../domain/brand-templates';
 import type { BrandKitId } from '../../domain/brand-kits';
 import { LogoChoice } from '../../features/creative-studio/LogoChoice';
-import { FollowPhotos, type FollowPhotoPick } from '../../features/creative-studio/FollowPhotos';
+import { FollowPhotos, photoDataUrl, type FollowPhotoPick } from '../../features/creative-studio/FollowPhotos';
 import { BrandTemplateComposer, BrandTemplateGrid } from '../../features/brand-templates/BrandTemplateComposer';
 
 type Stage = 'compose' | 'generating';
@@ -216,9 +216,14 @@ export function CreationHomePage() {
     if (!list) return;
     const incoming: CreativeReference[] = [];
     for (const file of [...list].slice(0, 6 - references.length)) {
-      if (file.size > 2_000_000) { setMessage(t(`${file.name} exceeds 2 MB.`, `${file.name} أكبر من ٢ ميجابايت.`)); continue; }
-      if (!/^image\/(png|jpeg|webp)$|^application\/pdf$|^text\//.test(file.type) && !/\.(txt|md|pdf)$/i.test(file.name)) { setMessage(t(`${file.name}: use an image, PDF or text file.`, `${file.name}: استخدم صورة أو PDF أو ملفًا نصيًا.`)); continue; }
-      incoming.push({ name: file.name, mime: file.type || 'application/octet-stream', size: file.size, dataUrl: await asDataUrl(file) });
+      const image = /^image\/(png|jpeg|webp)$/.test(file.type);
+      // Images are shrunk here (a 2 MB PNG becomes a few hundred KB), so the request stays small on a slow line.
+      if (file.size > (image ? 25_000_000 : 2_000_000)) { setMessage(image ? t(`${file.name} exceeds 25 MB.`, `${file.name} أكبر من ٢٥ ميجابايت.`) : t(`${file.name} exceeds 2 MB.`, `${file.name} أكبر من ٢ ميجابايت.`)); continue; }
+      if (!image && !/^application\/pdf$|^text\//.test(file.type) && !/\.(txt|md|pdf)$/i.test(file.name)) { setMessage(t(`${file.name}: use an image, PDF or text file.`, `${file.name}: استخدم صورة أو PDF أو ملفًا نصيًا.`)); continue; }
+      try {
+        const dataUrl = image ? await photoDataUrl(file, 1600) : await asDataUrl(file);
+        incoming.push({ name: file.name, mime: image ? 'image/jpeg' : file.type || 'application/octet-stream', size: file.size, dataUrl });
+      } catch { setMessage(t(`${file.name} could not be read.`, `تعذّرت قراءة ${file.name}.`)); }
     }
     setReferences((current) => [...current, ...incoming]);
     if (upload.current) upload.current.value = '';
@@ -227,8 +232,10 @@ export function CreationHomePage() {
     if (followUpload.current) followUpload.current.value = '';
     if (!file) return;
     if (!/^image\/(png|jpeg|webp)$/.test(file.type)) { setMessage(t('Use a PNG, JPEG or WebP image.', 'استخدم صورة PNG أو JPEG أو WebP.')); return; }
-    if (file.size > 5_000_000) { setMessage(t('The design is larger than 5 MB.', 'التصميم أكبر من ٥ ميجابايت.')); return; }
-    const dataUrl = await asDataUrl(file);
+    if (file.size > 25_000_000) { setMessage(t('The design is larger than 25 MB.', 'التصميم أكبر من ٢٥ ميجابايت.')); return; }
+    // The server works from it at 2048 px at most; sending it at that size keeps the request small.
+    let dataUrl: string;
+    try { dataUrl = await photoDataUrl(file, 2048); } catch { setMessage(t('Could not read the design.', 'تعذّرت قراءة التصميم.')); return; }
     setMessage(''); setFollow({ dataUrl, preview: dataUrl, name: file.name });
   };
   const startFullCreative = async () => {
@@ -239,7 +246,8 @@ export function CreationHomePage() {
       // Both designs are made at the main size; the other ticked shapes are adapted from the one picked.
       const format = main;
       const attachments = references.filter((file) => file.dataUrl).map(({ name, mime, dataUrl }) => ({ name, mime, dataUrl: dataUrl! }));
-      const body = await api<{ jobId: string; requestId?: string }>('/api/ai/full-creative', { body: fullCreativeBody({ prompt, campaignId: campaignId || undefined, format, directions: designs, settings: designSettings, objective, attachments, templateId: template?.id, followDesign: follow ? (() => {
+      // A stalled upload is sent again on a fresh connection instead of spinning on «جارٍ البدء…» for minutes.
+      const body = await api<{ jobId: string; requestId?: string }>('/api/ai/full-creative', { timeoutMs: 90_000, attempts: 3, body: fullCreativeBody({ prompt, campaignId: campaignId || undefined, format, directions: designs, settings: designSettings, objective, attachments, templateId: template?.id, followDesign: follow ? (() => {
         const photos = followPhotos.length ? { photos: followPhotos.map(({ kind, label, dataUrl }) => ({ kind, label, dataUrl })) } : {};
         return 'templateId' in follow ? { templateId: follow.templateId, ...photos } : { name: follow.name, dataUrl: follow.dataUrl, mode: followMode, ...photos };
       })() : undefined, course: picked?.course, facts: picked?.facts, logoKit }) });
@@ -358,7 +366,7 @@ export function CreationHomePage() {
           <DesignSettings value={designSettings} onChange={setDesignSettings} />
           <div className="creative-home__options"><label>{t('Objective', 'الهدف')}<select value={objective} onChange={(event) => setObjective(event.target.value as Objective | 'auto')}>{OBJECTIVES.map((entry) => <option key={entry.value} value={entry.value}>{t(entry.en, entry.ar)}</option>)}</select></label></div>
         </details>
-        <div className="creative-home__action"><p className="u-xs">{t('Attached images, PDFs and text files are read by the AI as context. Up to 6 files, 2 MB each.', 'يقرأ الذكاء الاصطناعي الصور وملفات PDF والنصوص المرفقة كسياق للتصميم. حتى ٦ ملفات، ٢ ميجابايت لكل ملف.')}</p><Button variant="primary" className="cta-create" disabled={creating} busy={creating} onClick={() => void startFullCreative()}>{!creating && <Sparkles size={17} className="cta-create__spark" />}{creating ? t('Starting…', 'جارٍ البدء…') : t('Design the post', 'صمّم المنشور')}</Button></div>
+        <div className="creative-home__action"><p className="u-xs">{t('Attached images, PDFs and text files are read by the AI as context. Up to 6 files; PDFs and text up to 2 MB each, images are shrunk before sending.', 'يقرأ الذكاء الاصطناعي الصور وملفات PDF والنصوص المرفقة كسياق للتصميم. حتى ٦ ملفات؛ الـ PDF والنصوص لحد ٢ ميجابايت، والصور بتتصغّر قبل الإرسال.')}</p><Button variant="primary" className="cta-create" disabled={creating} busy={creating} onClick={() => void startFullCreative()}>{!creating && <Sparkles size={17} className="cta-create__spark" />}{creating ? t('Starting…', 'جارٍ البدء…') : t('Design the post', 'صمّم المنشور')}</Button></div>
       </>}
       {stage === 'generating' && (jobId || requestId) && <FullCreativeJob key={`${jobId}:${requestId}`} jobId={jobId} requestId={requestId} platforms={platforms} sizes={getActiveCreative()?.requestId === requestId && getActiveCreative()?.sizes ? getActiveCreative()!.sizes! : chosenSizes} format={getActiveCreative()?.requestId === requestId ? getActiveCreative()?.format : main} prompt={prompt} onRestart={() => { setStage('compose'); setJobId(''); setRequestId(''); clearActiveCreative(); }} />}
       {message && <p role="alert" className="creative-home__error">{message}</p>}
