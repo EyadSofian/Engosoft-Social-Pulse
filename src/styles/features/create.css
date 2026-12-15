@@ -287,3 +287,18 @@
 .create-logo__check { color: var(--brand); }
 .create-logo__options button:disabled { cursor: default; opacity: .6; }
 .create-logo__own { display: block; font-size: 11px; font-weight: 600; color: var(--text-muted); }
+/* Upload: several images make a carousel, shown as numbered cards in publishing order. */
+.create-upload__media { display: grid; gap: 12px; align-content: start; }
+.create-upload__drop:disabled { cursor: default; opacity: .8; }
+.create-upload__pages { display: grid; gap: 8px; }
+.create-upload__pages ol { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.create-upload__pages li { position: relative; display: grid; gap: 4px; }
+.create-upload__pages li > img { width: 100%; aspect-ratio: 4 / 5; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-subtle); object-fit: cover; }
+.create-upload__pages li > span { position: absolute; inset-block-start: 4px; inset-inline-start: 4px; min-width: 20px; padding: 0 5px; border-radius: 999px; background: var(--surface); color: var(--text); font-size: 11px; font-weight: 600; line-height: 20px; text-align: center; }
+.create-upload__pages li > div { display: flex; justify-content: center; gap: 2px; }
+.create-upload__pages li > div button { display: grid; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.create-upload__pages li > div button:hover:not(:disabled) { background: var(--surface-subtle); color: var(--text); }
+.create-upload__pages li > div button:disabled { opacity: .35; cursor: default; }
+.create-upload__add { display: grid; place-items: center; width: 100%; aspect-ratio: 4 / 5; border: 2px dashed var(--border-strong); border-radius: 8px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.create-upload__add:hover { border-color: var(--brand); color: var(--brand-ink); }
+.create-upload__note { margin: 0; color: var(--text-muted); }

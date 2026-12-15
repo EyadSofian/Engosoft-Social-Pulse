@@ -334,8 +334,9 @@ test('Google refresh is single-flight, uses a separate encrypted grant and never
   assert.ok(!saved!.encrypted_json.includes('new-google'));
   globalThis.fetch = originalFetch;
 });
-test('a reel linked as MOV, or a file the linked account cannot open, gets a plain explanation', async () => {
-  assert.throws(() => google.chooseDriveMedia([{ id: 'v', name: 'reel.mov', mimeType: 'video/quicktime' }], 'reel'), /reel\.mov.*MOV.*MP4/);
+test('a reel linked as WebM, or a file the linked account cannot open, gets a plain explanation; an iPhone MOV is taken', async () => {
+  assert.equal(google.chooseDriveMedia([{ id: 'v', name: 'IMG_0412.MOV', mimeType: 'video/quicktime' }], 'reel')[0].id, 'v');
+  assert.throws(() => google.chooseDriveMedia([{ id: 'w', name: 'reel.webm', mimeType: 'video/webm' }], 'reel'), /reel\.webm.*MP4 أو MOV/);
   await social.saveSecret(google.GOOGLE_SHARED_SECRET, { accessToken: 'company-google', refreshToken: 'r', expiresAt: Date.now() + 3_600_000, scopes: google.GOOGLE_SCOPES, email: 'marketing@company.test' });
   globalThis.fetch = async () => Response.json({ error: { code: 404, message: 'File not found' } }, { status: 404 });
   await assert.rejects(new google.GoogleClient(user.id).file({ id: 'private-file' }), /marketing@company\.test.*Share/);

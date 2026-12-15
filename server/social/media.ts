@@ -131,7 +131,7 @@ export function validateMedia(provider:SocialProvider,input:PublishInput,media:M
   if(input.kind==='story'&&(m.width*16!==m.height*9 || m.width<540 || m.height<960))throw new Error('Use 9:16 Story media, ideally 1080×1920.');
   if(input.kind==='story'&&m.type==='video'&&((m.duration||0)<3||(m.duration||0)>60))throw new Error('Story videos must be 3–60 seconds.');
   if(provider==='instagram'&&input.kind!=='story'&&m.type==='image'&&(m.width<320||m.width>1440||m.width/m.height<0.8||m.width/m.height>1.91))throw new Error('Instagram images need width 320–1440 and aspect ratio 4:5–1.91:1.');
-  if(m.type==='video'&&(!m.duration||m.duration<=0||m.mimeType!=='video/mp4'))throw new Error('Use a verified MP4 video.');
+  if(m.type==='video'&&(!m.duration||m.duration<=0||!['video/mp4','video/quicktime'].includes(m.mimeType)))throw new Error('Use a verified MP4 or MOV video.');
   if(provider==='tiktok'&&((m.duration||0)>600||Math.min(m.width,m.height)<360))throw new Error('TikTok media exceeds the supported limits.');
   if(provider==='instagram'&&m.type==='video'&&((m.duration||0)>900||(m.duration||0)<3))throw new Error('Instagram video duration must be 3–900 seconds.');
   if(provider==='linkedin'&&m.type==='video'&&((m.duration||0)>1800||m.bytes>200*1024*1024))throw new Error('LinkedIn videos must be at most 30 minutes and 200 MB in this app.');

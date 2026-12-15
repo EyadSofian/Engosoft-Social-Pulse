@@ -61,7 +61,7 @@ async function prepareMedia(client: CalendarGoogleClient, row: PublishingRow, co
   const ref = googleReference(row.design), file = await client.file(ref);
   file.resourceKey ||= ref.resourceKey;
   const selected = chooseDriveMedia(file.mimeType === 'application/vnd.google-apps.folder' ? await client.children(file) : [file], row.mediaType);
-  if (selected[0].mimeType === 'video/mp4' && client.downloadStream) {
+  if (['video/mp4', 'video/quicktime'].includes(selected[0].mimeType) && client.downloadStream) {
     const video = await attachVideoStream(contentId, await client.downloadStream(selected[0]), selected[0].size ? Number(selected[0].size) : undefined);
     await db.run("UPDATE social_media SET storage_state='quarantined',quarantined_at=? WHERE content_id=? AND id!=? AND storage_state='active'", [new Date().toISOString(), contentId, video.id]);
     return [video];

@@ -117,7 +117,7 @@ export async function submit(account:SocialAccount,input:PublishInput,caption:st
    r=await postJSON(tik+(input.mode==='draft'?'inbox/video/init/':'video/init/'),token,{...(input.mode==='direct'?{post_info}:{}),source_info:{source:'FILE_UPLOAD',video_size:size,chunk_size:chunkSize,total_chunk_count:chunks}});
    const publishId=remoteId(r.data?.publish_id);await persist({state:'processing',remoteId:publishId,phase:'tiktok_transfer'});
    // One 16 MB chunk in memory at a time.
-   for(let i=0;i<chunks;i++) {const start=i*chunkSize,end=i===chunks-1?size:Math.min(size,start+chunkSize);await transfer(r.data.upload_url,'',await readRange(media[0].file,start,end),{'Content-Type':'video/mp4','Content-Length':String(end-start),'Content-Range':`bytes ${start}-${end-1}/${size}`});}
+   for(let i=0;i<chunks;i++) {const start=i*chunkSize,end=i===chunks-1?size:Math.min(size,start+chunkSize);await transfer(r.data.upload_url,'',await readRange(media[0].file,start,end),{'Content-Type':media[0].mimeType,'Content-Length':String(end-start),'Content-Range':`bytes ${start}-${end-1}/${size}`});}
   }
   return {state:input.mode==='draft'?'awaiting_user':'processing',remoteId:remoteId(r.data?.publish_id),phase:'tiktok_status'};
  }

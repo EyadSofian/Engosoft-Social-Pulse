@@ -352,3 +352,34 @@ test('a schedule with both sizes goes to the Facebook page in the square pages, 
   await queue.runDuePublications();
   assert.equal(sent.photos.length, 2, 'the chosen 4:5 pages');
 });
+
+test('several uploaded designs are saved as one carousel post and go out in their order', async () => {
+  const { randomUUID } = await import('node:crypto');
+  const { uploadedCreative, uploadPageSize, carouselIssues } = await import('../src/domain/upload-carousel');
+  mkdirSync(join(directory, 'uploads'), { recursive: true });
+  const urls: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    const name = `${randomUUID()}.png`;
+    await sharp({ create: { width: 1080, height: 1080, channels: 3, background: { r: 40 * i, g: 90, b: 160 } } }).png().toFile(join(directory, 'uploads', name));
+    urls.push(`/api/uploads/${name}`);
+  }
+  const square = Array.from({ length: 3 }, () => ({ width: 1080, height: 1080 }));
+  const creative = uploadedCreative(urls, square);
+  assert.deepEqual(creative.pages, { square: urls }, 'all square images are square pages');
+  assert.equal(creative.imageUrl, urls[0], 'the first image is the cover');
+  assert.equal(uploadedCreative(urls.slice(0, 1), square).pages, undefined, 'one image stays a single post');
+  assert.equal(uploadPageSize([{ width: 1080, height: 1350 }, { width: 1080, height: 1080 }]), 'feed');
+  assert.deepEqual(carouselIssues(['facebook', 'instagram'], square), []);
+  assert.equal(carouselIssues(['instagram'], [{ width: 1080, height: 1920 }, { width: 1080, height: 1080 }]).length, 1, 'a 9:16 image is flagged for Instagram');
+  assert.match(carouselIssues(['facebook', 'x'], square)[0].en, /^x /, 'X takes no carousel from here');
+
+  const item = await ws.createContent(admin, { title: 'Uploaded carousel', channels: ['facebook'], captions: { facebook: 'caption' }, creative: creative as never });
+  const target = (await queue.publishTargets(item)).find((t) => t.accountId === page.id);
+  assert.equal(target?.kind, 'carousel');
+  const sent = countingFacebook();
+  const [result] = await queue.publishNow(admin, item.id, [page.id]);
+  assert.equal(result.error, undefined);
+  assert.equal(result.job?.kind, 'carousel');
+  assert.equal(sent.photos.length, 3, 'every uploaded image is sent');
+  assert.equal(sent.posts.length, 1, 'as one post');
+});

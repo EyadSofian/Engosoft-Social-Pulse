@@ -10,6 +10,7 @@ import { DialectPicker, usePreferredDialect } from '../content/ContentCopilot';
 import { readPostPlan, takePostPlan } from '../content/postPlan';
 import { CREATIVE_PLATFORMS, PLATFORM_FORMATS, type CreativePlatform } from '../creative-studio/platforms';
 import { readVideo } from './video';
+import { isReelVideoFile, REEL_ACCEPT } from '../../domain/video-container';
 import { uploadVideo } from './upload';
 import { ReelCoverPicker, saveReelCovers } from './ReelCovers';
 import type { ReelCover, ReelCovers } from '../../domain/reel-covers';
@@ -20,7 +21,7 @@ type Words = 'idea' | 'script' | 'manual';
 type ReferenceJob = { status: string; error?: string; result?: { imageUrl: string } };
 
 /**
- * A finished Reel made outside the app: upload the MP4, see whether each platform accepts it, pick or design a cover,
+ * A finished Reel made outside the app: upload the MP4 (or the iPhone's MOV), see whether each platform accepts it, pick or design a cover,
  * then write the caption by hand or let AI write it from the idea or the script (AI never watches the video).
  * It becomes a draft post with the video attached, and follows the same approval and publishing path.
  */
@@ -58,12 +59,12 @@ export function ReelMode() {
   const pickVideo = async (next: File | undefined) => {
     if (!next) return;
     setMessage('');
-    if (next.type !== 'video/mp4') { setMessage(t('Use an MP4 video.', 'استخدم فيديو MP4.')); return; }
+    if (!isReelVideoFile(next)) { setMessage(t('Use an MP4 or MOV video.', 'استخدم فيديو MP4 أو MOV (فيديو الآيفون).')); return; }
     try {
       const read = await readVideo(next);
       setFile(next); setVideo(read); setCover(''); setCovers({}); setCoverTimestamp(undefined); setCreated('');
       if (!title.trim()) setTitle(next.name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' '));
-    } catch (error) { setMessage(errorMessage(error, '')); }
+    } catch { setMessage(t('This video could not be read. Use an MP4 or an iPhone MOV.', 'الفيديو ده ما اتقريش. استخدم MP4 أو فيديو آيفون MOV.')); }
   };
   const uploadCover = async () => (cover.startsWith('/api/') ? cover : (await api<{ url: string }>('/api/uploads', { body: { dataUrl: cover } })).url);
 
@@ -123,12 +124,12 @@ export function ReelMode() {
   const toggle = (platform: CreativePlatform) => setPlatforms((current) => current.includes(platform) ? current.filter((value) => value !== platform) : [...current, platform]);
   const minutes = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
   return <section className="reel glass">
-    <input ref={videoInput} hidden type="file" accept="video/mp4" onChange={(event) => void pickVideo(event.target.files?.[0])} />
+    <input ref={videoInput} hidden type="file" accept={REEL_ACCEPT} onChange={(event) => { void pickVideo(event.target.files?.[0]); event.target.value = ''; }} />
     <div className="reel__media">
       {video
         ? <video className="reel__player" src={video.url} controls playsInline poster={cover || undefined} />
         : <button type="button" className="create-upload__drop reel__drop" onClick={() => videoInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void pickVideo(event.dataTransfer.files[0]); }}>
-          <Film size={28} /><b>{t('Choose or drop the Reel', 'اختار الريل أو اسحبه هنا')}</b><small>{t('MP4 · 9:16 · up to 200 MB', 'MP4 · 9:16 · لحد 200 ميجابايت')}</small>
+          <Film size={28} /><b>{t('Choose or drop the Reel', 'اختار الريل أو اسحبه هنا')}</b><small>{t('MP4 or iPhone MOV · 9:16 · up to 200 MB', 'MP4 أو MOV الآيفون · 9:16 · لحد 200 ميجابايت')}</small>
         </button>}
       {video && <p className="u-xs u-muted u-tnum">{video.facts.width}×{video.facts.height} · {minutes(video.facts.duration)} · {(video.facts.bytes / 1_048_576).toFixed(1)} MB · <button type="button" className="ui-link reel__swap" onClick={() => videoInput.current?.click()}>{t('Change video', 'غيّر الفيديو')}</button></p>}
     </div>
