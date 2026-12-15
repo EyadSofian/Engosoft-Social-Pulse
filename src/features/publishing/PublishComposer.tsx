@@ -10,6 +10,7 @@ import { Button } from '../../components/ui/Button';
 import { CALENDAR_PLATFORMS, CAROUSEL_LIMITS, supportsStory, type CalendarPlatform } from '../../domain/calendar-post';
 import { suggestedSlots } from '../../domain/content-voice';
 import { tiktokPhotoTitle } from '../../domain/tiktok-publishing';
+import { reelCoverFor } from '../../domain/reel-covers';
 import { captionFor } from '../../domain/platform-content';
 import { api, errorMessage } from '../../lib/api';
 import { businessZone, fromInputValue, toInputValue } from '../../lib/format';
@@ -31,13 +32,13 @@ const MANUAL: Channel[] = ['linkedin', 'x', 'whatsapp', 'website'];
 /** Per-account choices for TikTok, YouTube and Snapchat. TikTok's privacy and interactions have no default, by its rules. */
 interface Choices { privacy: string; commercial: 'none' | 'own' | 'paid' | 'both'; comments: boolean; duet: boolean; stitch: boolean; ai: boolean; buffer: boolean; kids: '' | 'yes' | 'no'; snap: 'story' | 'spotlight' }
 const NO_CHOICES: Choices = { privacy: '', commercial: 'none', comments: false, duet: false, stitch: false, ai: false, buffer: false, kids: '', snap: 'story' };
-interface Creator { creator_nickname?: string; creator_username?: string; privacy_level_options?: string[]; comment_disabled?: boolean; duet_disabled?: boolean; stitch_disabled?: boolean; hybrid?: boolean }
+interface Creator { creator_nickname?: string; creator_username?: string; privacy_level_options?: string[]; comment_disabled?: boolean; duet_disabled?: boolean; stitch_disabled?: boolean; hybrid?: boolean; bufferOnly?: boolean; bufferDefaultsRequired?: boolean; bufferSupportsCommercial?: boolean }
 interface Media { url: string; type: 'image' | 'video'; width?: number; height?: number; role?: string }
 type Format = 'post' | 'carousel' | 'story';
 type Order = Partial<Record<CalendarPlatform, string[]>>;
 /** One account the post can go to from here, and what it would send. */
 interface Destination { accountId: string; provider: Channel; name: string; options: boolean; blocked: string; kind: 'text' | 'image' | 'video' | 'carousel' | 'document' | 'story' | null; media: { url: string }[]; /** Blocked by the account's connection: fixed in Connections. */ reconnect?: boolean }
-type Outcome = { sending: true } | { sending: false; job?: Pick<JobRow, 'id' | 'state' | 'url' | 'error'>; error?: string };
+type Outcome = { sending: true } | { sending: false; job?: Pick<JobRow, 'id' | 'state' | 'url' | 'error' | 'errorCode'>; error?: string };
 
 const SIZE_LABEL: Record<PageSize, [string, string]> = { feed: ['4:5 · 1080×1350', '4:5 · 1080×1350'], square: ['Square · 1080×1080', 'مربع · 1080×1080'], story: ['9:16 · 1080×1920', '9:16 · 1080×1920'] };
 const PRIVACY: Record<string, [string, string]> = {
@@ -228,6 +229,12 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       if (creator === 'error') return t('TikTok did not return the account settings. Try again in a moment.', 'تيك توك ما رجّعش إعدادات الحساب. جرّب كمان شوية.');
       if (!creator) return t('Reading the TikTok account settings…', 'بنقرا إعدادات حساب تيك توك…');
       if (!c.privacy) return t('Choose who can see it.', 'اختار مين يشوف المنشور.');
+      if (creator.bufferOnly && d.kind === 'video') {
+        if (c.commercial !== 'none' && !creator.bufferSupportsCommercial) return t('Promotional posts need a publishing service that supports this disclosure.', 'المنشور الترويجي محتاج خدمة نشر تدعم الإفصاح ده.');
+        if (creator.bufferDefaultsRequired !== false && !c.buffer) return t('Confirm the Buffer interaction settings for TikTok.', 'وافق على إعدادات التفاعل في تيك توك من خلال Buffer.');
+        const cover = reelCoverFor('tiktok', item.creative);
+        if (cover && cover.timestampMs === undefined) return t('Choose a frame from the video in the TikTok cover settings.', 'اختار لقطة من الفيديو في إعدادات غلاف تيك توك.');
+      }
       if (['image', 'carousel'].includes(d.kind ?? '') && !tiktokPhotoTitle(item.title)) return t('The post title is empty; TikTok photos need one.', 'عنوان المنشور فاضي، وصور تيك توك محتاجة عنوان.');
     }
     if (d.provider === 'youtube' && (!c.privacy || !c.kids)) return t('Choose the visibility and whether it is made for kids.', 'اختار الظهور وهل الفيديو موجّه للأطفال.');
@@ -262,7 +269,8 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
       (async () => {
         for (const d of list.filter(d => format !== 'post' || d.options)) {
           try {
-            const job = await api<JobRow>('/api/social/publish', { body: payload(d, retry) });
+            const retryFailed = retry || (d.provider === 'tiktok' && jobs.find((job) => job.accountId === d.accountId)?.state === 'failed');
+            const job = await api<JobRow>('/api/social/publish', { body: payload(d, retryFailed) });
             settle(d.accountId, { sending: false, job });
           } catch (reason) {
             settle(d.accountId, { sending: false, error: errorMessage(reason, t('Could not publish.', 'تعذّر النشر.')) });
@@ -440,7 +448,12 @@ export function PublishComposer({ item, open, onClose, onDone, day }: { item: Pi
                 {!sendable.length && <small className="u-muted">{t('No account publishes by itself: the post goes on the calendar with a reminder.', 'مفيش حساب بينشر لوحده: المنشور هيتحط في التقويم مع تذكير.')}</small>}
               </div>}
             </section>
-          </> : <Results destinations={destinations.filter((d) => outcomes[d.accountId])} outcomes={outcomes} sending={phase === 'sending'} onRetry={(d) => void send([d], true)} />}
+          </> : <Results destinations={destinations.filter((d) => outcomes[d.accountId])} outcomes={outcomes} sending={phase === 'sending'} onRetry={(d) => {
+            if (missing(d)) {
+              setSelected(new Set([d.accountId]));
+              setPhase('compose');
+            } else void send([d], true);
+          }} />}
           {format === 'post' && manualChannels.length > 0 && <section className="composer__section">
             <h3><Hand size={15} /> {t('By hand', 'يدوي')}</h3>
             <p className="u-xs u-muted">{t('These platforms have no publishing connection. Copy, post, then record it so the team knows.', 'المنصات دي مفيهاش ربط للنشر. انسخ وانشر، وبعدين سجّل إنه اتنشر علشان الفريق يعرف.')}</p>
@@ -476,19 +489,25 @@ function AccountChoices({ destination: d, choices: c, creator, onChange }: { des
   return <div className="composer-choices">
     <p className="composer-choices__who">{t('Posting as', 'هيتنشر باسم')} <b dir="auto">{creator.creator_nickname || d.name}</b>{creator.creator_username && <small dir="ltr"> @{creator.creator_username}</small>}</p>
     <label className="ui-field"><span className="ui-field__label">{t('Who can see it', 'مين يشوفه')}</span><select className="ui-input" value={c.privacy} onChange={(e) => onChange({ privacy: e.target.value })}><option value="">{t('Choose…', 'اختار…')}</option>{(creator.privacy_level_options ?? []).map((p) => <option key={p} value={p}>{PRIVACY[p] ? t(...PRIVACY[p]) : p}</option>)}</select></label>
-    <label className="ui-field"><span className="ui-field__label">{t('Promotional content', 'محتوى ترويجي')}</span><select className="ui-input" value={c.commercial} onChange={(e) => onChange({ commercial: e.target.value as Choices['commercial'], buffer: false })}><option value="none">{t('Not promotional', 'غير ترويجي')}</option><option value="own">{t('Your own brand', 'لعلامتك التجارية')}</option><option value="paid">{t('Paid partnership', 'شراكة مدفوعة')}</option><option value="both">{t('Both', 'الاتنين')}</option></select></label>
+    <label className="ui-field"><span className="ui-field__label">{t('Promotional content', 'محتوى ترويجي')}</span><select className="ui-input" value={c.commercial} onChange={(e) => onChange({ commercial: e.target.value as Choices['commercial'], buffer: Boolean(creator.bufferSupportsCommercial && c.buffer) })}><option value="none">{t('Not promotional', 'غير ترويجي')}</option><option value="own">{t('Your own brand', 'لعلامتك التجارية')}</option><option value="paid">{t('Paid partnership', 'شراكة مدفوعة')}</option><option value="both">{t('Both', 'الاتنين')}</option></select></label>
     <div className="composer-choices__checks">
-      <label><input type="checkbox" checked={c.comments} disabled={creator.comment_disabled} onChange={(e) => onChange({ comments: e.target.checked })} /> {t('Allow comments', 'اسمح بالتعليقات')}</label>
-      {!photo && <><label><input type="checkbox" checked={c.duet} disabled={creator.duet_disabled} onChange={(e) => onChange({ duet: e.target.checked })} /> {t('Allow Duet', 'اسمح بالـ Duet')}</label><label><input type="checkbox" checked={c.stitch} disabled={creator.stitch_disabled} onChange={(e) => onChange({ stitch: e.target.checked })} /> {t('Allow Stitch', 'اسمح بالـ Stitch')}</label></>}
+      {!creator.bufferOnly && <><label><input type="checkbox" checked={c.comments} disabled={creator.comment_disabled} onChange={(e) => onChange({ comments: e.target.checked })} /> {t('Allow comments', 'اسمح بالتعليقات')}</label>
+      {!photo && <><label><input type="checkbox" checked={c.duet} disabled={creator.duet_disabled} onChange={(e) => onChange({ duet: e.target.checked })} /> {t('Allow Duet', 'اسمح بالـ Duet')}</label><label><input type="checkbox" checked={c.stitch} disabled={creator.stitch_disabled} onChange={(e) => onChange({ stitch: e.target.checked })} /> {t('Allow Stitch', 'اسمح بالـ Stitch')}</label></>}</>}
       <label><input type="checkbox" checked={c.ai} onChange={(e) => onChange({ ai: e.target.checked })} /> {t('Made with AI', 'معمول بالذكاء الاصطناعي')}</label>
-      {creator.hybrid && !photo && <label><input type="checkbox" checked={c.buffer} disabled={c.commercial !== 'none'} onChange={(e) => onChange({ buffer: e.target.checked })} /> {t('Allow Buffer first, with its own TikTok interaction settings', 'اسمح بـ Buffer الأول بإعدادات التفاعل بتاعته')}</label>}
+      {creator.hybrid && !photo && creator.bufferDefaultsRequired !== false && <label><input type="checkbox" checked={c.buffer} disabled={c.commercial !== 'none' && !creator.bufferSupportsCommercial} onChange={(e) => onChange({ buffer: e.target.checked })} /> {creator.bufferOnly ? t('Use Buffer’s TikTok interaction settings (required)', 'استخدم إعدادات التفاعل في تيك توك من خلال Buffer (مطلوب)') : t('Allow Buffer first, with its own TikTok interaction settings', 'اسمح بـ Buffer الأول بإعدادات التفاعل بتاعته')}</label>}
     </div>
+    {creator.bufferOnly && creator.bufferDefaultsRequired === false && <p className="composer-account__note">{t('Publishes through Buffer using the account’s TikTok interaction settings.', 'هيتنشر من خلال Buffer بإعدادات التفاعل الخاصة بالحساب على تيك توك.')}</p>}
     {photo && c.ai && <p className="composer-account__note"><CircleAlert size={13} /> {t('AI photos go to the TikTok inbox: open TikTok, turn on the AI label and publish there.', 'صور الذكاء الاصطناعي بتروح صندوق تيك توك: افتح تيك توك، فعّل علامة الذكاء الاصطناعي وانشر من هناك.')}</p>}
   </div>;
 }
 
 /** A platform's technical refusal in words the team can act on; the original message stays underneath. */
-export function plainError(message: string, t: (en: string, ar: string) => string): string | null {
+export function plainError(message: string, t: (en: string, ar: string) => string, code?: string): string | null {
+  if (code === 'buffer_defaults_required') return t('Confirm the Buffer interaction settings for TikTok.', 'وافق على إعدادات التفاعل في تيك توك من خلال Buffer.');
+  if (code === 'buffer_cover_required') return t('Choose a frame from the video in the TikTok cover settings.', 'اختار لقطة من الفيديو في إعدادات غلاف تيك توك.');
+  if (code === 'no_eligible_service' || message.startsWith('No eligible publishing service is available.')) return t('Review the TikTok publishing settings and the connected service.', 'راجع إعدادات نشر تيك توك وخدمة النشر المربوطة.');
+  if (code === 'buffer_post_limit') return t('Buffer reached a posting limit. Check the TikTok queue in Buffer.', 'Buffer وصل لحدّ النشر. راجع قائمة تيك توك في Buffer.');
+  if (code === 'service_quota' || /request limit/i.test(message)) return t('The publishing service reached its request limit. Try again after the cooldown.', 'خدمة النشر وصلت لحد الطلبات. حاول تاني بعد انتهاء فترة الانتظار.');
   if (/\b401\b|reconnect_required|expired|invalid[_ ]?token|OAuthException|authorization/i.test(message)) return t('The account needs reconnecting in Connections, then try again.', 'الحساب محتاج إعادة ربط من صفحة ربط المنصات، وبعدين حاول تاني.');
   if (/\b429\b|rate.?limit|quota|too many/i.test(message)) return t('The platform asked us to slow down. Try again in a few minutes.', 'المنصة طلبت نستنى شوية. حاول تاني بعد دقايق.');
   if (/timeout|timed out|network|ECONN|fetch failed|\b5\d\d\b/i.test(message)) return t('The platform did not answer. Check the account before trying again, so it is not posted twice.', 'المنصة ما ردتش. راجع الحساب قبل ما تحاول تاني علشان المنشور ما يتكررش.');
@@ -514,7 +533,7 @@ function Results({ destinations, outcomes, sending, onRetry }: { destinations: D
         <ChannelIcon channel={d.provider} size={18} />
         <span className="composer-results__name"><b><bdi>{d.name}</bdi></b>{!o.sending && (o.error || o.job?.error) && (() => {
           const raw = (o.error || o.job?.error)!;
-          const plain = plainError(raw, t);
+          const plain = plainError(raw, t, o.job?.errorCode);
           return <>{plain && <small className="composer-results__why">{plain}</small>}<small dir="auto" className="composer-results__raw">{raw}</small></>;
         })()}</span>
         <span className={`ui-badge ui-badge--${tone}`}>{o.sending || state === 'processing' ? <Loader2 size={12} className="creative-job__spin" /> : state === 'published' ? <Check size={12} /> : null} {t(en, ar)}</span>

@@ -112,9 +112,48 @@ test('promotional content bypasses Buffer and preserves commercial and AI disclo
  const result=await run(a,{...input,brandOrganic:true,brandContent:true,isAiGenerated:true});assert.equal(result.state,'published');assert.equal(buffer,0);
 });
 test('Buffer requires explicit consent to its interaction defaults',async()=>{
- assert.equal(hybrid.bufferEligible({...input,bufferDefaultsConsent:false}),false);
  const a=await fixture(['buffer']);let writes=0;mock((_s,w)=>{if(w)writes++;});
- assert.equal((await run(a,{...input,bufferDefaultsConsent:false})).state,'failed');assert.equal(writes,0);
+ const result=await run(a,{...input,bufferDefaultsConsent:false});
+ assert.equal(result.state,'failed');assert.equal(result.errorCode,'buffer_defaults_required');assert.equal(writes,0);
+});
+test('a regular publish click retries an old Buffer-managed failure and submits the video once',async()=>{
+ const a=await fixture(['buffer']);
+ const asset=randomUUID(),image=randomUUID();
+ const imageUrl=`/api/social/assets/${image}`,videoUrl=`/api/social/assets/${asset}`;
+ const item=await ws.createContent(admin,{title:'Promo Reel',channels:['tiktok'],captions:{tiktok:'Approved caption'},creative:{
+  requestId:'reel',directionId:'x',imageUrl,reelCover:{url:imageUrl,timestampMs:1500},
+ }});
+ await db.run('INSERT INTO social_media(id,content_id,path,metadata_json,created_at) VALUES(?,?,?,?,?)',[asset,item.id,'/unused.mp4',JSON.stringify({...media[0],url:videoUrl}),new Date().toISOString()]);
+ await db.run('INSERT INTO social_media(id,content_id,path,metadata_json,created_at) VALUES(?,?,?,?,?)',[image,item.id,'/unused.png',JSON.stringify({type:'image',url:imageUrl,mimeType:'image/png'}),new Date().toISOString()]);
+ await ws.transition(admin,item.id,'ready_for_review',{});await ws.transition(admin,item.id,'approved',{});
+ let writes=0;
+ mock((service,write,body)=>{
+  assert.equal(service,'buffer');
+  if(!write)return;
+  writes++;
+  assert.equal(body.variables.input.channelId,'buffer-target');
+  assert.equal(body.variables.input.assets[0].video.metadata.thumbnailOffset,1500);
+  assert.deepEqual(body.variables.input.metadata.tiktok,{isAiGenerated:true,isBrandedContent:true,isBrandOrganic:true});
+  return Response.json({data:{createPost:{__typename:'PostActionSuccess',post:bufferPost('sending')}}});
+ });
+ const rejected={...input,contentId:item.id,accountId:a.id,media:[{...media[0],url:videoUrl}],bufferDefaultsConsent:false};
+ assert.equal((await publishing.publish(admin,rejected)).errorCode,'buffer_defaults_required');
+ assert.equal(writes,0);
+ const ready={...a,metadata:{authorizationManagedBy:'buffer'}};
+ await store.putAccount(ready);
+ const creator=await hybrid.hybridCreator(ready);
+ assert.equal(creator.bufferOnly,true);assert.equal(creator.bufferDefaultsRequired,false);
+ const request={...rejected,brandContent:true,brandOrganic:true,isAiGenerated:true};
+ const submit=(body:object)=>local('/api/social/publish',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ const blocked=await submit({...request,consent:false});
+ assert.equal(blocked.status,400);assert.equal(writes,0);
+ const responses=await Promise.all([submit(request),submit({...request,retry:true,bufferDefaultsConsent:undefined})]);
+ for(const res of responses)assert.equal(res.status,200);
+ const [first,duplicate]=await Promise.all(responses.map(res=>res.json()));
+ assert.equal(first.id,duplicate.id);assert.equal(first.attempt,2);assert.equal(first.state,'processing');assert.equal(writes,1);
+ await db.run('UPDATE social_publish_jobs SET updated_at=? WHERE id=?',[new Date(Date.now()-61_000).toISOString(),first.id]);
+ const verified=await publishing.checkJob(first.id);
+ assert.equal(verified.state,'published');assert.equal(verified.externalId,'1234567890');assert.equal(writes,1);
 });
 test('a service account identity change stops routing before publication',async()=>{
  const a=await fixture();let writes=0;mock((s,w)=>{if(w)writes++;if(s==='buffer')return Response.json({data:{channel:{...bufferChannel,name:'someone_else'}}});});
@@ -249,4 +288,28 @@ test('image upload rejects disguised SVG and malformed bytes before storing medi
   const r=await local(`/api/social/content/${item.id}/image`,{method:'POST',headers:{'Content-Type':'image/png'},body:data});assert.equal(r.status,400);
  }
  assert.equal((await db.get<any>('SELECT count(*) AS total FROM social_media WHERE content_id=?',[item.id]))?.total,0);
+});
+
+test('Buffer account replacement keeps identities separate and grants only verified video publishing',async()=>{
+ const old=await fixture(['buffer','zernio']);
+ const channel={...bufferChannel,id:'new-buffer-target',name:'engosoft3'};
+ mock((s,_w,body)=>s==='buffer'&&body.query.includes('channels(')?Response.json({data:{channels:[channel]}}):s==='buffer'&&body.query.includes('channel(')?Response.json({data:{channel}}):undefined);
+ await assert.rejects(()=>hybrid.connectBufferManagedAccount(old.id,channel.id,'someone_else',admin.id));
+ assert.equal((await store.getAccount(old.id))?.status,'connected');
+ const draftId=randomUUID();
+ await db.run("INSERT INTO social_publish_jobs(id,content_id,account_id,provider,actor_id,state,created_at,updated_at) VALUES(?,?,?,'tiktok',?,'awaiting_user',?,?)",[draftId,randomUUID(),old.id,admin.id,new Date().toISOString(),new Date().toISOString()]);
+ const next=await hybrid.connectBufferManagedAccount(old.id,channel.id,'engosoft3',admin.id);
+ assert.equal((await db.get<any>('SELECT state FROM social_publish_jobs WHERE id=?',[draftId]))?.state,'awaiting_user');
+ assert.notEqual(next.id,old.id);assert.equal(next.name,'@engosoft3');assert.deepEqual(next.scopes,[]);
+ assert.equal((await store.getAccount(old.id))?.status,'disconnected');
+ assert.ok((await hybrid.hybridRoutes(old.id)).every(r=>!r.enabled));
+ const providers=(await (await local('/api/social/connections')).json()).providers;
+ const linked=providers.find((p:any)=>p.provider==='tiktok').accounts.find((a:any)=>a.id===next.id);
+ assert.equal(linked.capabilities.publish_video,'available');assert.notEqual(linked.capabilities.read_metrics,'available');
+ assert.notEqual(linked.capabilities.publish_image,'available');assert.notEqual(linked.capabilities.upload_draft,'available');
+ const {accessToken,tokenHealth}=await import('../server/social/credentials');
+ await assert.rejects(()=>accessToken(next));assert.equal((await tokenHealth(next)).state,'managed_by_buffer');
+ const {syncTikTok}=await import('../server/connectors/tiktok');
+ const sync=await syncTikTok(next);assert.equal(sync.status,'connected');assert.equal(sync.posts.length,0);assert.match(sync.message,/Buffer/);
+ const creator=await hybrid.hybridCreator(next);assert.equal(creator.creator_username,'engosoft3');assert.equal(creator.bufferOnly,true);
 });

@@ -18,6 +18,7 @@ export const oauthConfig = (provider:string, mode='read') => {
 };
 const running=new Map<string,Promise<string>>();
 export function accessToken(a:SocialAccount):Promise<string> {
+ if(a.metadata.authorizationManagedBy==='buffer')return Promise.reject(new ProviderError(401,'This TikTok account publishes through Buffer; direct TikTok OAuth is not connected.'));
  if(a.provider==='linkedin')return Promise.reject(new ProviderError(401,'Use the LinkedIn Zernio provider.'));
  if(a.credentialSource==='legacy:tiktok')return providerAccessToken('tiktok');
  if(a.credentialSource==='legacy:snapchat')return providerAccessToken('snapchat');
@@ -40,6 +41,7 @@ async function resolve(a:SocialAccount) {
 }
 
 export async function tokenHealth(a:SocialAccount) {
+ if(a.metadata.authorizationManagedBy==='buffer')return {expiresAt:null,refreshEnabled:false,state:await loadSecret(a.credentialSource)?'managed_by_buffer':'reconnect_required'};
  if(a.provider==='linkedin'){const {linkedInTokenHealth}=await import('./linkedin.js');return linkedInTokenHealth(a);}
  if(a.credentialSource==='legacy:tiktok'||a.credentialSource==='legacy:snapchat')return oauthTokenHealth(a.provider as 'tiktok'|'snapchat');
  if(a.credentialSource==='env:meta')return {expiresAt:null,refreshEnabled:false,state:'environment'};

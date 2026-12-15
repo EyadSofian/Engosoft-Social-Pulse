@@ -35,7 +35,7 @@ export async function syncSocialProviders(only?:SocialProvider) {
   }
   for(const a of accounts) {
    const result=p==='tiktok'?await syncTikTok(a):p==='snapchat'?await syncSnapchat(a):await syncYouTube(a);
-   await putAccount({...a,status:result.status==='connected'?'connected':'sync_failed',lastSyncAt:result.status==='connected'?new Date().toISOString():a.lastSyncAt,error:result.status==='connected'?null:result.message});
+   await putAccount({...a,status:result.status==='connected'?'connected':'sync_failed',lastSyncAt:result.status==='connected'&&!a.metadata.publishingOnly?new Date().toISOString():a.lastSyncAt,error:result.status==='connected'?null:result.message});
    results.push(result);
   }
  }

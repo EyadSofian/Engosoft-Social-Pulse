@@ -8,7 +8,7 @@ import type { Channel } from '../content-pipeline/types';
 export type QueueState = 'queued' | 'sending' | 'sent' | 'failed' | 'cancelled';
 export interface PublishAccount { id: string; provider: Channel; name: string; status: string; auto: boolean }
 export interface QueueRow { id: string; contentId: string; accountId: string; kind: string; media?: { url: string }[]; publishAt: string; state: QueueState; createdBy: string; jobId: string | null; error: string | null; updatedAt: string }
-export interface JobRow { id: string; contentId: string; accountId: string; provider: Channel; state: 'processing' | 'awaiting_user' | 'published' | 'failed' | 'unknown'; externalId?: string; url?: string; error?: string; createdAt: string; updatedAt: string }
+export interface JobRow { id: string; contentId: string; accountId: string; provider: Channel; state: 'processing' | 'awaiting_user' | 'published' | 'failed' | 'unknown'; externalId?: string; url?: string; error?: string; errorCode?: string; createdAt: string; updatedAt: string }
 export interface PublishTarget { accountId: string; provider: Channel; name: string; ready: boolean; reason: 'advanced' | 'disconnected' | 'no_media' | 'authorization' | 'too_many_pages' | null }
 export interface PublishingBoard { accounts: PublishAccount[]; queue: QueueRow[]; jobs: JobRow[] }
 

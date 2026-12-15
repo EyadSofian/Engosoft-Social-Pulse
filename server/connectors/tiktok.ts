@@ -8,6 +8,14 @@ import { hasSavedOAuthToken, providerAccessToken } from './tokens.js';
 import { getOldestObservedPublishedAt } from '../store.js';
 
 export async function syncTikTok(account?:SocialAccount):Promise<ConnectorResult>{
+ if(account?.metadata.authorizationManagedBy==='buffer') {
+  const {checkPublishingService}=await import('../social/hybrid.js');
+  try {
+   const route=(await checkPublishingService(account.id,'buffer')).find(r=>r.service==='buffer');
+   const connected=route?.enabled&&route.status==='connected';
+   return {platform:'tiktok',status:connected?'connected':'error',message:connected?`${account.name}: اتصال نشر الفيديو عبر Buffer متاح. قراءة المنشورات والإحصاءات غير مربوطة لهذا الحساب.`:`${account.name}: تعذّر فحص اتصال Buffer.`,posts:[]};
+  }catch{return {platform:'tiktok',status:'error',message:`${account.name}: تعذّر فحص اتصال Buffer.`,posts:[]};}
+ }
  if(!account&&!process.env.TIKTOK_DISPLAY_ACCESS_TOKEN&&!process.env.TIKTOK_DISPLAY_REFRESH_TOKEN&&!(await hasSavedOAuthToken('tiktok')))return {platform:'tiktok',status:'needs_setup',message:'اربط حساب TikTok من صفحة المنصات بصلاحيتَي user.info.basic وvideo.list.',posts:[]};
  try{
    const token=account?await accessToken(account):await providerAccessToken('tiktok');

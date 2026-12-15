@@ -26,7 +26,12 @@ export async function publish(user:AuthUser,input:PublishInput):Promise<PublishJ
  let item=await getContent(input.contentId);const account=await getAccount(input.accountId);
  if(!item||!canSee(user,item))throw new Error('Content unavailable.');
  if(!account||account.status!=='connected'||!item.channels.includes(account.provider))throw new Error('Select a connected account for an approved channel.');
- const existing=await db.get('SELECT * FROM social_publish_jobs WHERE content_id=? AND account_id=? ORDER BY attempt DESC LIMIT 1',[item.id,account.id]);if(existing&&(!input.retry||existing.state!=='failed')) {
+ const existing=await db.get('SELECT * FROM social_publish_jobs WHERE content_id=? AND account_id=? ORDER BY attempt DESC LIMIT 1',[item.id,account.id]);
+ // Earlier clients may send a regular publish request when reopening a post that never reached Buffer.
+ const stoppedBeforeBuffer=account.metadata.authorizationManagedBy==='buffer'&&input.kind==='video'&&existing?.kind==='video'
+  &&existing.phase==='hybrid:starting'&&!existing.remote_id
+  &&(existing.error_code==='buffer_defaults_required'||existing.error_code==='no_eligible_service');
+ if(existing&&(existing.state!=='failed'||!input.retry&&!stoppedBeforeBuffer)) {
   if(existing.kind && existing.kind!==input.kind)throw new Error('An existing publication uses a different format for this account.');
   if(!existing.kind && ['story','document','carousel'].includes(input.kind) && existing.state!=='failed')throw new Error('This account already has a publication for the post. Open publishing history.');
   return toJob(existing);

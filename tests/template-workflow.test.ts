@@ -41,8 +41,8 @@ after(async () => { await new Promise<void>((resolve) => server.close(() => reso
 
 test('curated templates cover post purposes and safe platform sizes; seeding preserves edits', async () => {
   const templates = builtinTemplates();
-  assert.equal(templates.length, 13);
-  assert.equal(new Set(templates.map((t) => t.id)).size, 13);
+  assert.equal(templates.length, 14);
+  assert.equal(new Set(templates.map((t) => t.id)).size, 14);
   for (const template of templates) {
     assert.match(template.id, /^[a-f0-9-]{36}$/);
     assert.ok(template.sourceImage?.startsWith('/design-references/'));
@@ -54,12 +54,12 @@ test('curated templates cover post purposes and safe platform sizes; seeding pre
   await db.run('UPDATE svg_templates SET name=? WHERE id=?', ['Marketing edit', templates[0].id]);
   await seedBuiltinTemplates();
   assert.equal((await db.get<{ name: string }>('SELECT name FROM svg_templates WHERE id=?', [templates[0].id]))?.name, 'Marketing edit');
-  assert.equal((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM svg_templates'))?.n, 13);
+  assert.equal((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM svg_templates'))?.n, 14);
 });
 
-test('the reference library keeps all thirteen supplied images intact', () => {
+test('the reference library keeps all fourteen supplied images intact', () => {
   const manifest = JSON.parse(readFileSync('brand/design-references.json', 'utf8')) as { file: string; sha256: string }[];
-  assert.equal(manifest.length, 13);
+  assert.equal(manifest.length, 14);
   for (const entry of manifest) assert.equal(createHash('sha256').update(readFileSync(`public/${entry.file}`)).digest('hex'), entry.sha256);
 });
 

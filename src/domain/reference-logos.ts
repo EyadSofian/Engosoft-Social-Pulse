@@ -1,6 +1,6 @@
 /**
  * The logo each library reference design carries, measured on the reference files in `public/design-references/`.
- * Twelve of the thirteen use the older «ENGO | SOFT» lockup (white on blue, full colour on light); the Revit MEP one
+ * All but one use the older «ENGO | SOFT» lockup (white on blue, full colour on light); the Revit MEP one
  * uses the official stacked lockup. A design made from a reference starts on that reference's own logo, placed at the
  * same spot and the same share of the width, so the result looks like the reference instead of carrying a different
  * logo at a different size. Pure data, no Node or DOM APIs.
@@ -40,6 +40,7 @@ export const REFERENCE_LOGOS: Record<string, ReferenceLogo> = {
   'majed-ai.jpg': px('engo-soft-old', true, [106, 84, 429, 142, 2250, 2812]),
   'support.jpg': px('engo-soft-old', false, [107, 86, 427, 143, 2250, 2812]),
   'revit-mep.png': px('official', true, [53, 61, 281, 171, 1080, 1350]),
+  'quiz-video-cover.jpg': px('engo-soft-old', true, [52, 45, 214, 74, 900, 1600]),
 };
 
 /** The logo of the reference behind `/design-references/<file>`, or undefined for a design without one on record. */

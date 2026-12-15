@@ -66,6 +66,8 @@ test('platform refusals are explained in words the team can act on', () => {
   const t = (_en: string, ar: string) => ar;
   assert.match(plainError('Provider request failed (HTTP 401, reconnect_required).', t)!, /إعادة ربط/);
   assert.match(plainError('Rate limit reached (HTTP 429)', t)!, /نستنى/);
+  assert.match(plainError('No eligible publishing service is available. Check connections, quota and supported TikTok settings.', t)!, /راجع إعدادات نشر/);
+  assert.match(plainError('Confirm publishing with Buffer’s TikTok interaction settings.', t, 'buffer_defaults_required')!, /وافق على إعدادات/);
   assert.match(plainError('Provider request failed (HTTP 503)', t)!, /قبل ما تحاول/);
   assert.equal(plainError('Video exceeds the maximum length', t), null);
 });
