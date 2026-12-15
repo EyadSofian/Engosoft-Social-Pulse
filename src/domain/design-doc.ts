@@ -44,8 +44,8 @@ export interface PhotoLayerDoc {
   /** URL or data URL of the picture; empty while it has to be uploaded or drawn. */
   src: string;
   box?: DesignBox;
-  /** A real named person (never drawn by AI), an unnamed model, a scene. */
-  subject?: 'person' | 'model' | 'scene';
+  /** A real named person (never drawn by AI), an unnamed model, a scene, a real document (a certificate). */
+  subject?: 'person' | 'model' | 'scene' | 'document';
   /** Transparent background: stands free instead of framed. */
   cutout?: boolean;
 }
@@ -78,7 +78,7 @@ export interface DesignDoc {
 }
 
 /** Template inputs that choose something (a colour) rather than hold words for the post. */
-const isSetting = (key: string) => /Color$/.test(key);
+const isSetting = (key: string) => /(Color|Frame|Style)$/.test(key);
 
 const isArabic = (text: string) => /[؀-ۿ]/.test(text);
 const languageOf = (texts: string[]): 'ar' | 'en' => (texts.some(isArabic) || !texts.some((t) => /[a-z]/i.test(t)) ? 'ar' : 'en');

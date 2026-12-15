@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, FileText, GraduationCap, ImagePlus, PenLine, Send, Sparkles, Wand2, X } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ChannelIcon } from '../../components/data-display/ChannelIcon';
-import { aiDrawable, BRAND_TEMPLATES, brandSamples, missingInputs, type BrandInput, type BrandSurface, type BrandTemplate } from '../../domain/brand-templates';
+import { aiDrawable, BRAND_TEMPLATES, brandSamples, designSettingsOf, missingInputs, type BrandInput, type BrandSurface, type BrandTemplate } from '../../domain/brand-templates';
 import { presetsFor, type PublishingPreset } from '../../domain/output-presets';
 import { useI18n } from '../../i18n/I18nProvider';
 import { channelName } from '../../i18n/labels';
@@ -203,7 +203,7 @@ export function BrandTemplateComposer({ template, initialPrompt = '', onClose }:
         const kind = i.photo?.kind === 'document' ? 'document' as const : i.photo?.kind === 'scene' ? 'photo' as const : 'person' as const;
         return /^data:image\/(png|jpeg|webp);base64,/.test(dataUrl) ? { label: i.label.en, kind, dataUrl } : null;
       }))).filter((p): p is { label: string; kind: 'person' | 'document' | 'photo'; dataUrl: string } => p !== null);
-      const body = await api<{ jobId: string; requestId?: string }>('/api/ai/full-creative', { body: fullCreativeBody({ prompt: request, format, directions: 1, followDesign: { templateId: template.id, surface, ...(photos.length ? { photos } : {}) }, facts, course: asksCourse ? course : undefined }) });
+      const body = await api<{ jobId: string; requestId?: string }>('/api/ai/full-creative', { body: fullCreativeBody({ prompt: request, format, directions: 1, followDesign: { templateId: template.id, surface, settings: designSettingsOf(template, values), ...(photos.length ? { photos } : {}) }, facts, course: asksCourse ? course : undefined }) });
       setActiveCreative({ jobId: body.jobId, requestId: body.requestId ?? '', prompt: request, platforms, sizes: chosenIds, format, startedAt: new Date().toISOString(), status: 'running' });
       setAiRun({ jobId: body.jobId, requestId: body.requestId ?? '', prompt: request });
     } catch (error) { setDesignError(errorMessage(error, t('Could not start the design.', 'تعذّر بدء التصميم.'))); }
@@ -304,6 +304,9 @@ export function BrandTemplateComposer({ template, initialPrompt = '', onClose }:
         {hint}
       </div>;
     }
+    if (input.key === 'backgroundStyle') return <label key={input.key} className="ui-field">{label}<select className="mc-select" value={values[input.key] || 'brand'} onChange={(e) => set(input.key, e.target.value)}><option value="brand">{t('Brand blue with faint arcs', 'أزرق البراند بخطوط خفيفة')}</option><option value="photo">{t('Background painted by AI', 'خلفية مصورة بالذكاء الاصطناعي')}</option></select></label>;
+    if (input.key === 'postStyle') return <label key={input.key} className="ui-field">{label}<select className="mc-select" value={values[input.key] || 'classic'} onChange={(e) => set(input.key, e.target.value)}><option value="classic">{t('Photo and certificate side by side', 'الصورة والشهادة جنب بعض')}</option><option value="band">{t('Blue band with the words', 'شريط أزرق فيه الكلام')}</option><option value="badge">{t('Medal badge', 'وسام')}</option><option value="proof">{t('Certificate first', 'الشهادة في الصدارة')}</option><option value="card">{t('Profile card', 'كارت بروفايل')}</option><option value="type">{t('Big certification code', 'كود الشهادة كبير')}</option></select></label>;
+    if (input.key === 'photoFrame') return <label key={input.key} className="ui-field">{label}<select className="mc-select" value={values[input.key] || 'rounded'} onChange={(e) => set(input.key, e.target.value)}><option value="rounded">{t('Rounded photo', 'صورة بحواف ناعمة')}</option><option value="circle">{t('Circle with brand rings', 'دايرة بحلقات البراند')}</option><option value="arch">{t('Arch', 'قوس')}</option><option value="wave">{t('Brand wavy frame', 'الإطار المموج بتاع البراند')}</option><option value="offset">{t('Blue shape behind', 'شكل أزرق وراها')}</option></select></label>;
     if (input.key === 'labelColor') return <label key={input.key} className="ui-field">{label}<select className="mc-select" value={values[input.key] || 'blue'} onChange={(e) => set(input.key, e.target.value)}><option value="blue">{t('Blue', 'أزرق')}</option><option value="orange">{t('Orange', 'برتقالي')}</option></select></label>;
     const common = { className: 'ui-input', dir: 'auto' as const, value: values[input.key] ?? '', maxLength: input.maxChars, placeholder: input.sample.ar, onChange: (e: { target: { value: string } }) => set(input.key, e.target.value) };
     return <label key={input.key} className="ui-field">{label}{input.type === 'multiline' ? <textarea rows={3} {...common} /> : <input {...common} />}{hint}</label>;

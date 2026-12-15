@@ -27,10 +27,10 @@ import { compileBriefPrompt, compileDesignPrompt, DEFAULT_SETTINGS, ENGINE_SKILL
 import { THEMES, type ThemeId } from '../skills/themes.js';
 import { pasteInside, patchRejected } from './patch.js';
 import { houseReferences, referencePrompt } from './house-references.js';
-import { produceSkeleton, skeletonFor, skeletonPathFor, skeletonTemplate, withPhotos } from './skeleton.js';
+import { finishOf, produceSkeleton, skeletonFor, skeletonTemplate, withPhotos } from './skeleton.js';
 import { fillTemplateValues } from './template-fill.js';
 import { designDocFromTemplate, designWords, type DesignDoc } from '../../../src/domain/design-doc.js';
-import type { BrandTemplate } from '../../../src/domain/brand-templates.js';
+import { brandTemplate, designSettingsOf, type BrandTemplate } from '../../../src/domain/brand-templates.js';
 import { clearArtworkSpots, clearBoxes, followDesignPrompt, followImage, followPhotoImages, followPrompt, placeArtworks, placeOwnLogo, sameShape, type FollowDesign } from './follow-design.js';
 import { approachFor, ART_APPROACHES, evolveDesignPrompt, planArtDirection, type ArtDirection } from './art-direction.js';
 import { TYPE_HIERARCHY, typeStyle } from './type-hierarchy.js';
@@ -1160,6 +1160,43 @@ export const followQualityFor = (env: NodeJS.ProcessEnv = process.env): ImageQua
  * The brief of a post on the skeleton path: the library design's own inputs written from the request (the person's
  * lines verbatim, facts only from them or Odoo), its campaign files kept, as one DesignDoc every size is laid out from.
  */
+/**
+ * A small upload (a face cropped from a certificate, a phone thumbnail) enlarged with a high-quality resampler and
+ * lightly sharpened, so it is not soft on the post. Pixels are only resampled: no AI, no retouching, the features
+ * are the person's own. Large photos are kept as they are.
+ */
+export async function enhancePhoto(input: Buffer, target = 1600): Promise<Buffer> {
+  const image = sharp(input).rotate();
+  const { width = 0, height = 0, orientation } = await image.metadata();
+  const [w, h] = orientation && orientation >= 5 ? [height, width] : [width, height];
+  const longest = Math.max(w, h);
+  if (!longest || longest >= target * 0.85) return image.png().toBuffer();
+  const scale = Math.min(4, target / longest);
+  return image.resize(Math.round(w * scale), Math.round(h * scale), { kernel: 'lanczos3' }).sharpen({ sigma: 0.9, m1: 0.5, m2: 2.2 }).png().toBuffer();
+}
+
+/**
+ * The photos the person uploaded for a library design, as the values of its photo fields: matched by the field's
+ * label, else by kind (a person's photo, a document). Each is saved as an upload, so every size and the Studio
+ * place the same file, untouched.
+ */
+export async function givenPhotoValues(template: BrandTemplate, follow: FollowDesign): Promise<Record<string, string>> {
+  const fields = template.inputs.filter((i) => i.type === 'photo' && i.photo?.kind !== 'artwork');
+  const out: Record<string, string> = {};
+  for (const photo of follow.photos ?? []) {
+    const kind = photo.kind ?? 'person';
+    const field = fields.find((f) => !out[f.key] && (f.label.en === photo.label || f.label.ar === photo.label))
+      ?? fields.find((f) => !out[f.key] && (kind === 'document' ? f.photo?.kind === 'document' : kind === 'person' ? f.photo?.kind === 'person' || f.photo?.kind === 'model' : f.photo?.kind === 'scene'));
+    if (!field || !existsSync(photo.path)) continue;
+    const dir = mediaDir('uploads');
+    mkdirSync(dir, { recursive: true });
+    const id = randomUUID();
+    writeFileSync(resolve(dir, `${id}.png`), await enhancePhoto(readFileSync(photo.path)));
+    out[field.key] = `/api/uploads/${id}.png`;
+  }
+  return out;
+}
+
 export async function planSkeletonCreative(request: FullCreativeRequest, follow: FollowDesign, template: BrandTemplate, count: number, context: VerifiedCourseContext | undefined, env: NodeJS.ProcessEnv, onDesigning?: () => void): Promise<{ brief: CreativeBriefPlan; doc: DesignDoc; captions: Promise<StrategyDecision['captionWriter'] | null> }> {
   const facts = [
     ...(context ? [`Course: ${context.facts.title.value}`, ...factLines(context), ...(context.facts.registrationUrl ? [`Registration: ${context.facts.registrationUrl.value}`] : [])] : []),
@@ -1168,9 +1205,9 @@ export async function planSkeletonCreative(request: FullCreativeRequest, follow:
   const surface = follow.surface && template.surfaces.includes(follow.surface) ? follow.surface : template.surfaces[template.surfaces.length - 1];
   const filled = await fillTemplateValues(template, { prompt: request.prompt, facts: facts.join('\n'), course: request.course, surface, careful: true }, env);
   onDesigning?.();
-  // The design's campaign files (stamp, hashtag) stay as they are.
-  const values = { ...filled.values, ...Object.fromEntries(template.inputs.filter((i) => i.photo?.kind === 'artwork').map((i) => [i.key, i.sample.ar])) };
-  const designed = designDocFromTemplate(template, values, filled.surface);
+  // The design's campaign files (stamp, hashtag) stay as they are; the person's own photos go in their fields.
+  const values = { ...filled.values, ...Object.fromEntries(template.inputs.filter((i) => i.photo?.kind === 'artwork').map((i) => [i.key, i.sample.ar])), ...designSettingsOf(template, follow.settings ?? {}), ...(await givenPhotoValues(template, follow)) };
+  const designed = designDocFromTemplate(template, values, follow.surfacePicked ? surface : filled.surface);
   // The logo picked on the Create page replaces the design's own on every size.
   const doc: DesignDoc = request.logoKit ? { ...designed, logo: { ...designed.logo, kit: request.logoKit } } : designed;
   const blocks: CopyBlock[] = doc.layers.flatMap((l) => (l.kind === 'text' && l.text.trim() ? [{ role: l.role, kind: l.block, text: l.text, ...(l.highlight ? { highlight: l.highlight } : {}) }] : []));
@@ -1198,8 +1235,9 @@ export async function produceSkeletonDirection(input: { provider: CreativeImageP
   const started = Date.now();
   input.onProgress?.({ stage: 'generating', directionId: direction.id });
   const rawImagePath = resolve(dir, `${direction.id}-raw.png`);
+  const template = doc.source.kind === 'template' ? brandTemplate(doc.source.templateId) : undefined;
   const out = await produceSkeleton({
-    doc, provider: input.provider, quality: input.quality, env: input.env, topic: input.topic,
+    doc, provider: input.provider, quality: input.quality, env: input.env, topic: input.topic, finish: finishOf(template, input.env, doc.settings) ?? undefined,
     canvas: { width: spec.output.width, height: spec.output.height, safe: spec.safeArea, label: spec.label, generation: spec.generation },
     // Saved the moment it arrives (as the drawing and as the base until the design is done): a paid image survives
     // whatever happens after, and a restart finds its photos.
@@ -1275,7 +1313,9 @@ export async function generateFullCreative(request: FullCreativeRequest, env = p
   // general planning (copywriter, layout, theme) would rewrite the words and fight the design's layout.
   // CREATIVE_PATH=skeleton: a library design is laid out by code at each size and only finished by the model.
   // A template that evolves is planned by an art director and redrawn; only an exact one is laid out by code.
-  const skeleton = follow && !follow.evolve && skeletonPathFor(env) ? skeletonTemplate(follow.templateId) : undefined;
+  // A layered template (a real person's post) always takes it, whatever CREATIVE_PATH says.
+  const library = follow && !follow.evolve ? skeletonTemplate(follow.templateId) : undefined;
+  const skeleton = library && finishOf(library, env) ? library : undefined;
   const planned = skeleton && follow ? await planSkeletonCreative(request, follow, skeleton, count, context, env, () => onProgress?.({ stage: 'designing' })) : null;
   const followed = planned ?? (follow ? await planFollowCreative(request.prompt, follow, count, context, env, () => onProgress?.({ stage: 'designing' }), request.facts, request.course, parseInt(requestId.slice(0, 2), 16) % ART_APPROACHES.length) : null);
   const designDoc = planned?.doc;

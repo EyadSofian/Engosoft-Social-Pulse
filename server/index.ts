@@ -139,7 +139,9 @@ const fullCreativeRequest=z.object({prompt:z.string().trim().min(5).max(2000),fo
  // A design to follow: a library design or the user's own file; the post is made as the same design with new words and photos.
  followDesign:z.union([z.object({templateId:z.string().max(60),surface:z.enum(['light','blue']).optional(),
   // Photos the person uploaded on the template (an instructor's photo): the AI design uses them as they are.
-  photos:followPhotos}),
+  photos:followPhotos,
+  // The design choices set on the template screen (idea, photo frame, background, tag).
+  settings:z.record(z.string().max(30),z.string().max(40)).optional()}),
   // The person's own design: improved by default (a stronger post in its spirit), or redrawn the same with new words; with their photos too.
   z.object({name:z.string().max(200),dataUrl:z.string().max(8_000_000).regex(/^data:image\/(png|jpeg|webp);base64,/),mode:z.enum(['improve','same']).optional(),photos:followPhotos})]).optional(),
  // Facts of a course picked on either screen (date, time, place, link): usable on the post, not required.
