@@ -307,7 +307,7 @@ export function CreationHomePage() {
         <span className="create-method__icon" data-tone="violet"><Film size={22} /></span>
         <b>{t('Upload a Reel', 'ارفع ريل / فيديو')}</b>
         <small>{t('A finished vertical video for Instagram, Facebook, TikTok, Snapchat or YouTube Shorts.', 'فيديو عمودي جاهز لإنستجرام وفيسبوك وتيك توك وسناب ويوتيوب شورتس.')}</small>
-        <em>{t('MP4 or iPhone MOV, 9:16, up to 200 MB', 'MP4 أو MOV الآيفون، 9:16، لحد 200 ميجابايت')}</em>
+        <em>{t('MP4 or iPhone MOV, 9:16, up to 1 GB', 'MP4 أو MOV الآيفون، 9:16، لحد 1 جيجابايت')}</em>
       </button>}
       {!ways.length && <p className="u-sm u-muted">{t('No way of creating posts is part of your permissions yet. Ask an administrator.', 'لا توجد طريقة إنشاء ضمن صلاحياتك بعد. اطلبها من مسؤول النظام.')}</p>}
     </div>}

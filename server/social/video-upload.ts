@@ -9,7 +9,7 @@ import { MiB, reserveStorage, StorageError } from '../storage.js';
 import type { Media } from './types.js';
 import { inspectVideoContainer, VIDEO_MIME } from '../../src/domain/video-container.js';
 
-const MAX = 200 * MiB;
+const MAX = 1024 * MiB;
 let uploading = false;
 /** While a chunked upload is open, its session; one video at a time, like a single-request upload. */
 let session: ChunkSession | undefined;
@@ -44,7 +44,7 @@ async function commitVideo(contentId: string, id: string, temporary: string) {
 }
 
 export async function attachVideoStream(contentId: string, source: Readable, declaredBytes?: number) {
-  if (declaredBytes != null && (!Number.isSafeInteger(declaredBytes) || declaredBytes < 1 || declaredBytes > MAX)) throw new StorageError(413, 'video_too_large', 'حجم الفيديو يجب ألا يتجاوز 200 ميجابايت.');
+  if (declaredBytes != null && (!Number.isSafeInteger(declaredBytes) || declaredBytes < 1 || declaredBytes > MAX)) throw new StorageError(413, 'video_too_large', 'حجم الفيديو يجب ألا يتجاوز 1 جيجابايت.');
   await expireIdle();
   if (uploading || session) throw new StorageError(429, 'upload_busy', 'يوجد فيديو يُرفع الآن. حاول مجددًا بعد اكتماله لحماية سرعة التطبيق.');
   uploading = true;
@@ -88,7 +88,7 @@ function own(id: string, userId: string) {
   return session;
 }
 export async function startVideoUpload(contentId: string, userId: string, bytes: number) {
-  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX) throw new StorageError(413, 'video_too_large', 'حجم الفيديو يجب ألا يتجاوز 200 ميجابايت.');
+  if (!Number.isSafeInteger(bytes) || bytes < 1 || bytes > MAX) throw new StorageError(413, 'video_too_large', 'حجم الفيديو يجب ألا يتجاوز 1 جيجابايت.');
   await expireIdle();
   // The same person starting again on the same post replaces their earlier, unfinished attempt.
   if (session && session.userId === userId && session.contentId === contentId && !session.writing) await dropSession();

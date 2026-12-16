@@ -180,7 +180,7 @@ test('a piece-by-piece upload that is not an MP4 is refused and frees the slot',
   assert.deepEqual(await readdir(join(root, 'social', '.incoming')), []);
   const again = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bytes: 10 }) });
   assert.equal(again.status, 201); await fetch(`${path}/${(await again.json()).uploadId}`, { method: 'DELETE' });
-  assert.equal((await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bytes: 300 * 1024 * 1024 }) })).status, 413);
+  assert.equal((await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bytes: 1536 * 1024 * 1024 }) })).status, 413);
 });
 /** What an iPhone records: a QuickTime `ftyp`, landscape frames and a 90° display matrix for a portrait video. */
 function iphoneMov() {

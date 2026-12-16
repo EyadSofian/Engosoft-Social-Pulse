@@ -20,7 +20,7 @@ export const REEL_RULES: Partial<Record<Channel, { min: number; max: number; ver
 };
 
 /** The server accepts MP4 uploads up to this size. */
-export const MAX_REEL_BYTES = 200 * 1024 * 1024;
+export const MAX_REEL_BYTES = 1024 * 1024 * 1024;
 
 export interface ReelIssue { level: 'error' | 'warn'; text: Text }
 
@@ -29,7 +29,7 @@ const seconds = (value: number) => (value >= 60 ? `${Math.floor(value / 60)}:${S
 /** Why this video cannot go out on this platform (error) or will not look right there (warn). */
 export function checkReel(video: VideoFacts, channel: Channel): ReelIssue[] {
   const issues: ReelIssue[] = [];
-  if (video.bytes > MAX_REEL_BYTES) issues.push({ level: 'error', text: { en: 'Larger than 200 MB. Export a smaller MP4.', ar: 'أكبر من 200 ميجابايت. صدّر MP4 أصغر.' } });
+  if (video.bytes > MAX_REEL_BYTES) issues.push({ level: 'error', text: { en: 'Larger than 1 GB. Export a smaller MP4.', ar: 'أكبر من 1 جيجابايت. صدّر MP4 أصغر.' } });
   const rule = REEL_RULES[channel];
   if (!rule) return [...issues, { level: 'warn', text: { en: 'This platform has no video publishing here; it is posted by hand.', ar: 'المنصة دي مفيهاش نشر فيديو من هنا؛ بيتنشر يدوي.' } }];
   if (video.duration < rule.min) issues.push({ level: 'error', text: { en: `Shorter than ${seconds(rule.min)} (it is ${seconds(video.duration)}).`, ar: `أقصر من ${seconds(rule.min)} (مدته ${seconds(video.duration)}).` } });

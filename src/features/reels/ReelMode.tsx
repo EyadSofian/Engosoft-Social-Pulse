@@ -129,7 +129,7 @@ export function ReelMode() {
       {video
         ? <video className="reel__player" src={video.url} controls playsInline poster={cover || undefined} />
         : <button type="button" className="create-upload__drop reel__drop" onClick={() => videoInput.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); void pickVideo(event.dataTransfer.files[0]); }}>
-          <Film size={28} /><b>{t('Choose or drop the Reel', 'اختار الريل أو اسحبه هنا')}</b><small>{t('MP4 or iPhone MOV · 9:16 · up to 200 MB', 'MP4 أو MOV الآيفون · 9:16 · لحد 200 ميجابايت')}</small>
+          <Film size={28} /><b>{t('Choose or drop the Reel', 'اختار الريل أو اسحبه هنا')}</b><small>{t('MP4 or iPhone MOV · 9:16 · up to 1 GB', 'MP4 أو MOV الآيفون · 9:16 · لحد 1 جيجابايت')}</small>
         </button>}
       {video && <p className="u-xs u-muted u-tnum">{video.facts.width}×{video.facts.height} · {minutes(video.facts.duration)} · {(video.facts.bytes / 1_048_576).toFixed(1)} MB · <button type="button" className="ui-link reel__swap" onClick={() => videoInput.current?.click()}>{t('Change video', 'غيّر الفيديو')}</button></p>}
     </div>

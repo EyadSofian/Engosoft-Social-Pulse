@@ -114,8 +114,8 @@ export class GoogleClient {
     return files;
   }
   private async downloadResponse(file: DriveFile) {
-    const limit = file.mimeType.startsWith('image/') ? 40 * 1024 * 1024 : 200 * 1024 * 1024;
-    if (file.capabilities?.canDownload === false || Number(file.size || 0) > limit) throw new Error('تنزيل الملف غير مسموح أو حجمه يتجاوز الحد (40MB للصورة / 200MB للفيديو).');
+    const limit = file.mimeType.startsWith('image/') ? 40 * 1024 * 1024 : 1024 * 1024 * 1024;
+    if (file.capabilities?.canDownload === false || Number(file.size || 0) > limit) throw new Error('تنزيل الملف غير مسموح أو حجمه يتجاوز الحد (40MB للصورة / 1GB للفيديو).');
     const response = await fetch(`https://www.googleapis.com/drive/v3/files/${file.id}?alt=media&supportsAllDrives=true`, { headers: { Authorization: `Bearer ${await googleToken(this.owner)}`, ...(file.resourceKey ? { 'X-Goog-Drive-Resource-Keys': `${file.id}/${file.resourceKey}` } : {}) }, signal: AbortSignal.timeout(120_000), redirect: 'error' });
     if (!response.ok || !response.body) await driveAccessError(new Error(`تعذّر تنزيل ملف Drive (HTTP ${response.status}).`), this.owner);
     if (!response.body) throw new Error('تعذّر تنزيل ملف Drive.');

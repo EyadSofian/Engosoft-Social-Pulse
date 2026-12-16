@@ -38,7 +38,7 @@ export function inspectMP4(b:Buffer) {
 }
 export async function attachVideo(contentId:string,b:Buffer) {
  return withStorage(b.length,async()=>{
- if(!b.length||b.length>200*1024*1024)throw new Error('Video must be between 1 byte and 200 MB.');
+ if(!b.length||b.length>1024*1024*1024)throw new Error('Video must be between 1 byte and 1 GB.');
  const dimensions=inspectMP4(b);const id=randomUUID(),file=mediaDir('social',`${id}.mp4`);
  await mkdir(mediaDir('social'),{recursive:true});await writeFile(file,b,{flag:'wx'});
  const m:Media={url:`/api/social/assets/${id}`,type:'video',mimeType:'video/mp4',bytes:b.length,...dimensions};
@@ -128,13 +128,13 @@ export function validateMedia(provider:SocialProvider,input:PublishInput,media:M
  for(const m of media) {
   if(!m.bytes||!m.width||!m.height)throw new Error('Media size and dimensions must be verified.');
   if(m.type==='image'&&(m.bytes>8*1024*1024||m.mimeType!=='image/jpeg'))throw new Error('Images must be JPEG and at most 8 MB.');
-  if(input.kind==='story'&&(m.width*16!==m.height*9 || m.width<540 || m.height<960))throw new Error('Use 9:16 Story media, ideally 1080×1920.');
+  if(input.kind==='story'&&provider!=='instagram'&&(m.width*16!==m.height*9 || m.width<540 || m.height<960))throw new Error('Use 9:16 Story media, ideally 1080×1920.');
   if(input.kind==='story'&&m.type==='video'&&((m.duration||0)<3||(m.duration||0)>60))throw new Error('Story videos must be 3–60 seconds.');
   if(provider==='instagram'&&input.kind!=='story'&&m.type==='image'&&(m.width<320||m.width>1440||m.width/m.height<0.8||m.width/m.height>1.91))throw new Error('Instagram images need width 320–1440 and aspect ratio 4:5–1.91:1.');
   if(m.type==='video'&&(!m.duration||m.duration<=0||!['video/mp4','video/quicktime'].includes(m.mimeType)))throw new Error('Use a verified MP4 or MOV video.');
   if(provider==='tiktok'&&((m.duration||0)>600||Math.min(m.width,m.height)<360))throw new Error('TikTok media exceeds the supported limits.');
   if(provider==='instagram'&&m.type==='video'&&((m.duration||0)>900||(m.duration||0)<3))throw new Error('Instagram video duration must be 3–900 seconds.');
-  if(provider==='linkedin'&&m.type==='video'&&((m.duration||0)>1800||m.bytes>200*1024*1024))throw new Error('LinkedIn videos must be at most 30 minutes and 200 MB in this app.');
+  if(provider==='linkedin'&&m.type==='video'&&((m.duration||0)>1800||m.bytes>1024*1024*1024))throw new Error('LinkedIn videos must be at most 30 minutes and 1 GB in this app.');
   if(provider==='snapchat'&&(m.width<540||m.height<960||m.type==='video'&&((m.duration||0)<5||(m.duration||0)>60)))throw new Error('Snapchat requires at least 540×960; video duration 5–60 seconds.');
  }
  if(provider==='youtube'&&(!input.privacy||!['private','unlisted','public'].includes(input.privacy)||!input.categoryId||typeof input.madeForKids!=='boolean'))throw new Error('Choose YouTube privacy, category and audience.');
