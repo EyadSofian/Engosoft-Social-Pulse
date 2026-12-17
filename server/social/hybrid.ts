@@ -96,8 +96,16 @@ export async function connectPublishingService(account:SocialAccount,service:Pub
  if(account.provider!=='tiktok'||account.status==='disconnected')throw new Error('Choose a connected TikTok account.');
  if(await db.get("SELECT id FROM social_publish_jobs WHERE account_id=? AND state IN ('processing','unknown','awaiting_user') LIMIT 1",[account.id]))throw new Error('Resolve the pending publication before changing publishing services.');
  // TikTok open_id differs between apps. Verify the actual creator handle rather than comparing app-scoped IDs.
- const direct=await postJSON('https://open.tiktokapis.com/v2/post/publish/creator_info/query/',await accessToken(account),{});
- const username=normalize(direct.data?.creator_username);
+ let username:string;
+ if(account.metadata.authorizationManagedBy==='buffer') {
+  const route=(await hybridRoutes(account.id)).find(r=>r.service==='buffer'&&r.enabled);
+  if(!route)throw new Error('Reconnect Buffer to verify the TikTok account first.');
+  await checkTarget('buffer',await keyFor(route),route.target_id,route.service_username||route.username);
+  username=normalize(route.username);
+ } else {
+  const direct=await postJSON('https://open.tiktokapis.com/v2/post/publish/creator_info/query/',await accessToken(account),{});
+  username=normalize(direct.data?.creator_username);
+ }
  if(!username)throw new Error('Reconnect the original TikTok account to verify its creator identity first.');
  const candidates=(await targets(service,key)).filter(t=>t.connected),matches=candidates.filter(t=>t.username===username);
  let target=matches.length===1?matches[0]:undefined;
