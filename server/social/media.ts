@@ -1,4 +1,5 @@
 import { CAROUSEL_LIMITS, supportsStory } from '../../src/domain/calendar-post.js';
+import { fitsInstagram } from '../../src/domain/upload-carousel.js';
 import { creativeImageUrls } from '../../src/domain/output-presets.js';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { access, mkdir, readFile, writeFile, unlink } from 'node:fs/promises';
@@ -83,23 +84,31 @@ export async function resolveMedia(item:StoredContent,urls:string[]):Promise<Pre
   if(!approved.includes(url)||(!match&&!other)||match?.[2].includes('..'))throw new Error('Choose approved media attached to this content.');
   const original=await readFile(match?mediaDir('creatives',match[1],match[2]):mediaDir(other![1],other![2]));
   const {data,info}=await sharp(original).rotate().jpeg({quality:94}).toBuffer({resolveWithObject:true});
-  const hash=createHash('sha256').update(data).digest('hex');
-  const lookup=()=>db.get<{id:string;path:string;metadata_json:string}>("SELECT id,path,metadata_json FROM social_media WHERE content_id=? AND source_hash=? AND storage_state='active' LIMIT 1",[item.id,hash]);
-  let existing=await lookup();
-  if(existing){try{await access(existing.path);result.push({...JSON.parse(existing.metadata_json),id:existing.id,file:existing.path});continue;}catch{/* Rebuild a missing cached copy from the approved original. */}}
-  const prepared=await withStorage(data.length,async()=>{
-   let written='';
-   try{return await db.tx(async tx=>{
-    await tx.run('UPDATE content_items SET updated_at=updated_at WHERE id=?',[item.id]);
-    existing=await tx.get("SELECT id,path,metadata_json FROM social_media WHERE content_id=? AND source_hash=? AND storage_state='active' LIMIT 1",[item.id,hash]);
-    if(existing){try{await access(existing.path);return {...JSON.parse(existing.metadata_json),id:existing.id,file:existing.path};}catch{/* Rebuild below. */}}
-    const id=randomUUID(),file=mediaDir('social',`${id}.jpg`);await mkdir(mediaDir('social'),{recursive:true});await writeFile(file,data,{flag:'wx'});written=file;
-    const m:Media={url:`/api/social/assets/${id}`,type:'image',mimeType:'image/jpeg',bytes:data.length,width:info.width,height:info.height};
-    await tx.run('INSERT INTO social_media(id,content_id,path,metadata_json,created_at,source_hash) VALUES(?,?,?,?,?,?)',[id,item.id,file,JSON.stringify(m),new Date().toISOString(),hash]);return {...m,file,id};
-   });}catch(e){if(written)await unlink(written).catch(()=>{});throw e;}
-  });result.push(prepared);
+  result.push(await storePrepared(item.id,data,info,createHash('sha256').update(data).digest('hex')));
  }
  return result;
+}
+/** Keep one prepared JPEG per content and source hash; approval and its timestamp stay untouched. */
+async function storePrepared(contentId:string,data:Buffer,info:{width:number;height:number},hash:string,extra:Partial<Media>={}):Promise<PreparedMedia> {
+  const lookup=()=>db.get<{id:string;path:string;metadata_json:string}>("SELECT id,path,metadata_json FROM social_media WHERE content_id=? AND source_hash=? AND storage_state='active' LIMIT 1",[contentId,hash]);
+  let existing=await lookup();
+  if(existing){try{await access(existing.path);return {...JSON.parse(existing.metadata_json),id:existing.id,file:existing.path};}catch{/* Rebuild a missing cached copy from the approved original. */}}
+  return withStorage(data.length,async()=>{
+   let written='';
+   try{return await db.tx(async tx=>{
+    await tx.run('UPDATE content_items SET updated_at=updated_at WHERE id=?',[contentId]);
+    existing=await tx.get("SELECT id,path,metadata_json FROM social_media WHERE content_id=? AND source_hash=? AND storage_state='active' LIMIT 1",[contentId,hash]);
+    if(existing){try{await access(existing.path);return {...JSON.parse(existing.metadata_json),id:existing.id,file:existing.path};}catch{/* Rebuild below. */}}
+    const id=randomUUID(),file=mediaDir('social',`${id}.jpg`);await mkdir(mediaDir('social'),{recursive:true});await writeFile(file,data,{flag:'wx'});written=file;
+    const m:Media={url:`/api/social/assets/${id}`,type:'image',mimeType:'image/jpeg',bytes:data.length,width:info.width,height:info.height,...extra};
+    await tx.run('INSERT INTO social_media(id,content_id,path,metadata_json,created_at,source_hash) VALUES(?,?,?,?,?,?)',[id,contentId,file,JSON.stringify(m),new Date().toISOString(),hash]);return {...m,file,id};
+   });}catch(e){if(written)await unlink(written).catch(()=>{});throw e;}
+  });
+}
+/** An Instagram copy within the API's documented 4:5–1.91:1 range, used only after Instagram itself refuses the original's shape. */
+export async function instagramCopy(contentId:string,m:PreparedMedia):Promise<PreparedMedia> {
+ const data=await preparePublishingImage(await readFile(m.file),'instagram'),info=await sharp(data).metadata();
+ return storePrepared(contentId,data,{width:info.width!,height:info.height!},`instagram:${m.id}`,{role:'publishing_variant',variantFor:'instagram',sourceAssetId:m.id});
 }
 const signature=(id:string,exp:string)=>createHmac('sha256',Buffer.from(process.env.TOKEN_ENCRYPTION_KEY||'','base64')).update(`social-media:${id}:${exp}`).digest('base64url');
 export function publicMediaUrl(id: string, ttlMs = 24 * 3600_000) {
@@ -130,7 +139,7 @@ export function validateMedia(provider:SocialProvider,input:PublishInput,media:M
   if(m.type==='image'&&(m.bytes>8*1024*1024||m.mimeType!=='image/jpeg'))throw new Error('Images must be JPEG and at most 8 MB.');
   if(input.kind==='story'&&provider!=='instagram'&&(m.width*16!==m.height*9 || m.width<540 || m.height<960))throw new Error('Use 9:16 Story media, ideally 1080×1920.');
   if(input.kind==='story'&&m.type==='video'&&((m.duration||0)<3||(m.duration||0)>60))throw new Error('Story videos must be 3–60 seconds.');
-  if(provider==='instagram'&&input.kind!=='story'&&m.type==='image'&&(m.width<320||m.width>1440||m.width/m.height<0.8||m.width/m.height>1.91))throw new Error('Instagram images need width 320–1440 and aspect ratio 4:5–1.91:1.');
+  if(provider==='instagram'&&input.kind!=='story'&&m.type==='image'&&!fitsInstagram(m))throw new Error('مقاس الصورة مش مناسب لمنشور إنستجرام: لازم يكون من 3:4 طولي لحد 1.91:1 عرضي. الصور 9:16 تنزل ستوري.');
   if(m.type==='video'&&(!m.duration||m.duration<=0||!['video/mp4','video/quicktime'].includes(m.mimeType)))throw new Error('Use a verified MP4 or MOV video.');
   if(provider==='tiktok'&&((m.duration||0)>600||Math.min(m.width,m.height)<360))throw new Error('TikTok media exceeds the supported limits.');
   if(provider==='instagram'&&m.type==='video'&&((m.duration||0)>900||(m.duration||0)<3))throw new Error('Instagram video duration must be 3–900 seconds.');

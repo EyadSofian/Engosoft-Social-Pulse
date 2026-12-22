@@ -6,6 +6,8 @@ import { getUser, userCan, type AuthUser } from '../auth.js';
 import { createContent, getContent, reopenContent, updateContent, type Channel } from '../workspace.js';
 import { attachImage, attachVideo, contentMedia, resolveMedia } from '../social/media.js';
 import { attachVideoStream } from '../social/video-upload.js';
+import sharp from 'sharp';
+import { fitsInstagram } from '../../src/domain/upload-carousel.js';
 import { preparePublishingImage, type ImageProfile } from '../social/image-preparation.js';
 import { cancelQueued, contentQueue, getAccount } from '../social/store.js';
 import { contentJobs } from '../social/publishing.js';
@@ -22,6 +24,11 @@ export interface CalendarGoogleClient {
 }
 /** Keep a high-resolution master; Instagram gets its own bounded copy from the same source. */
 export const normalizeDriveImage = (buffer: Buffer, profile: ImageProfile = 'original') => preparePublishingImage(buffer, profile);
+/** Instagram's own copy; none for a 3:4 image, which goes out as it is. */
+export async function driveInstagramCopy(buffer: Buffer) {
+  const { autoOrient } = await sharp(buffer).metadata(), ratio = autoOrient.width / autoOrient.height;
+  return (ratio < 0.8 || ratio > 1.91) && fitsInstagram(autoOrient) ? undefined : normalizeDriveImage(buffer, 'instagram');
+}
 
 /**
  * Dashboard uploads: `local:<ids>` in the order the person arranged them, then `;<platform>=<i.j.k>` for a platform
@@ -53,8 +60,8 @@ async function prepareMedia(client: CalendarGoogleClient, row: PublishingRow, co
     await db.run("UPDATE social_media SET storage_state='quarantined',quarantined_at=? WHERE content_id=? AND storage_state='active' AND id NOT IN (" + ids.map(() => '?').join(',') + ')', [new Date().toISOString(),contentId,...ids]);
     if (row.mediaType !== 'story' && row.channels.includes('instagram')) for (const m of media.filter(m => m.type === 'image')) {
       const [asset] = await resolveMedia((await getContent(contentId))!, [m.url]);
-      const bytes = await readFile(asset.file), variant = await normalizeDriveImage(bytes, 'instagram');
-      if (!bytes.equals(variant)) await attachImage(contentId, variant, undefined, { provider:'instagram', sourceAssetId:m.id });
+      const bytes = await readFile(asset.file), variant = await driveInstagramCopy(bytes);
+      if (variant && !bytes.equals(variant)) await attachImage(contentId, variant, undefined, { provider:'instagram', sourceAssetId:m.id });
     }
     return media;
   }
@@ -72,7 +79,7 @@ async function prepareMedia(client: CalendarGoogleClient, row: PublishingRow, co
     const bytes = await client.download(item);
     const image = item.mimeType.startsWith('image/');
     prepared.push({ type: image ? 'image' : 'video', bytes: image ? await normalizeDriveImage(bytes) : bytes,
-      ...(image && row.mediaType !== 'story' && row.channels.includes('instagram') ? { instagram: await normalizeDriveImage(bytes, 'instagram') } : {}) });
+      ...(image && row.mediaType !== 'story' && row.channels.includes('instagram') ? { instagram: await driveInstagramCopy(bytes) } : {}) });
   }
   // Retired assets stay recoverable but cannot be selected for a future publication.
   await db.run("UPDATE social_media SET storage_state='quarantined',quarantined_at=? WHERE content_id=? AND storage_state='active'", [new Date().toISOString(), contentId]);

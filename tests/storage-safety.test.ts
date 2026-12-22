@@ -106,6 +106,43 @@ test('publishing the same approved design to several accounts reuses one prepare
   await writeFile(join(root, 'uploads', name), await sharp({ create: { width: 600, height: 600, channels: 3, background: '#00c' } }).png().toBuffer());
   assert.notEqual((await media.resolveMedia(item, [url]))[0].id, first[0].id);
 });
+test('Instagram receives the original design; a fitting copy is used only after Instagram refuses its shape', async () => {
+  const sharp = (await import('sharp')).default, workspace = await import('../server/workspace');
+  const accounts = await import('../server/social/accounts'), providers = await import('../server/social/publish-providers');
+  process.env.TOKEN_ENCRYPTION_KEY ||= Buffer.alloc(32, 7).toString('base64'); process.env.APP_URL ||= 'https://app.example.test';
+  await (await import('../server/social/store')).saveSecret('fixture', { accessToken: 'fixture-token' });
+  const account = await accounts.registerAccount('instagram', 'ig-shape', 'Shape', admin.id, 'fixture', ['instagram_basic', 'instagram_content_publish']);
+  await mkdir(join(root, 'uploads'), { recursive: true });
+  const realFetch = globalThis.fetch;
+  const idOf = (url: string) => new URL(url).pathname.split('/').pop();
+  try {
+    for (const [width, height, w, h] of [[2160, 2700, 1440, 1800], [1080, 1440, 1152, 1440], [2160, 2880, 1440, 1800], [1200, 627, 1200, 629]]) {
+      const id = await content('approved', ['instagram']), name = `${randomUUID()}.png`, url = `/api/uploads/${name}`;
+      await writeFile(join(root, 'uploads', name), await sharp({ create: { width, height, channels: 3, background: '#164684' } }).png().toBuffer());
+      await db.run('UPDATE content_items SET creative_json=? WHERE id=?', [JSON.stringify({ requestId: 'upload', directionId: 'upload', imageUrl: url }), id]);
+      const item = (await workspace.getContent(id))!, [original] = await media.resolveMedia(item, [url]);
+      assert.deepEqual([original.width, original.height], [width, height]);
+      const input = { contentId: id, accountId: account.id, kind: 'image', mode: 'direct', media: [{ url }], consent: true } as any;
+      assert.doesNotThrow(() => media.validateMedia('instagram', input, [original], 'Caption'), `${width}x${height}`);
+      let sent: string[] = [], refusal: object | null = null;
+      globalThis.fetch = async (target, init) => {
+        if (String(target).includes('content_publishing_limit')) return Response.json({ data: [] });
+        sent.push(idOf(JSON.parse(String(init!.body)).image_url)!);
+        return refusal && sent.length === 1 ? Response.json({ error: refusal }, { status: 400 }) : Response.json({ id: 'container' });
+      };
+      const send = () => providers.submit(account, input, 'Caption', 'Title', [original], { id: 'job' } as any, async () => {});
+      assert.equal((await send()).remoteId, 'container'); assert.deepEqual(sent, [original.id], 'the original goes out untouched');
+      sent = []; refusal = { code: 36003, error_subcode: 2207009, message: 'The aspect ratio is not supported.' };
+      assert.equal((await send()).remoteId, 'container'); assert.equal(sent.length, 2); assert.equal(sent[0], original.id);
+      const copy = (await media.contentMedia(id, true)).find((m) => m.id === sent[1])!;
+      assert.deepEqual([copy.width, copy.height, copy.sourceAssetId], [w, h, original.id]);
+      sent = []; refusal = { code: 10, message: 'Permission denied' };
+      await assert.rejects(send, /Permission denied/); assert.equal(sent.length, 1, 'other refusals are never retried');
+      assert.equal((await workspace.getContent(id))!.updatedAt, item.updatedAt, 'approval stays valid');
+      assert.equal((await media.contentMedia(id)).length, 1, 'the copy is hidden from the attachment list');
+    }
+  } finally { globalThis.fetch = realFetch; }
+});
 test('retention protects every non-published status and incomplete/failed/unknown publication', async () => {
   for (const status of ['draft', 'needs_review', 'approved', 'scheduled', 'archived', 'cancelled']) { const id = await content(status); await asset(id); await job(id); }
   for (const state of ['processing', 'awaiting_user', 'unknown', 'failed']) { const id = await content('published'); await asset(id); await job(id, 'youtube', state); }

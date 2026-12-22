@@ -13,6 +13,9 @@ export const CAROUSEL_MAX_WIDTH = 1440;
 
 export interface PickedImage { width: number; height: number }
 
+/** Shapes an Instagram post can use. Its API documents 4:5 to 1.91:1; 3:4 and 1200×627 are sent as they are, and copied into range only if it refuses. */
+export const fitsInstagram = ({ width, height }: PickedImage) => width / height >= 0.745 && width / height <= 1.93;
+
 /** Square when every image is square (Facebook's usual carousel size), otherwise the 4:5 feed size. */
 export const uploadPageSize = (images: PickedImage[]): PageSize =>
   images.every((image) => Math.abs(image.width / image.height - 1) < 0.03) ? 'square' : 'feed';
@@ -30,7 +33,7 @@ export function carouselIssues(platforms: Channel[], images: PickedImage[]): { e
   const issues: { en: string; ar: string }[] = [];
   const without = platforms.filter((platform) => !CAROUSEL_LIMITS[platform as keyof typeof CAROUSEL_LIMITS]);
   if (without.length) issues.push({ en: `${without.join(', ')} take no photo carousel from here; publish there by hand.`, ar: `${without.join('، ')} مبتاخدش كاروسيل صور من هنا؛ انشر عليها يدوي.` });
-  if (platforms.includes('instagram') && images.some((image) => image.width / image.height < 0.8 || image.width / image.height > 1.91))
-    issues.push({ en: 'Instagram takes images from 4:5 (portrait) to 1.91:1 (landscape); a taller image will be refused there.', ar: 'إنستجرام بياخد صور من 4:5 (طولي) لحد 1.91:1 (عرضي)؛ الصورة الأطول من كده هتترفض هناك.' });
+  if (platforms.includes('instagram') && images.some((image) => !fitsInstagram(image)))
+    issues.push({ en: 'Instagram takes images from 3:4 (portrait) to 1.91:1 (landscape); a taller image will be refused there.', ar: 'إنستجرام بياخد صور من 3:4 (طولي) لحد 1.91:1 (عرضي)؛ الصورة الأطول من كده هتترفض هناك.' });
   return issues;
 }

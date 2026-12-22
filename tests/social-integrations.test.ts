@@ -324,7 +324,7 @@ test('media rejects unapproved arbitrary URLs and platform-specific invalid form
  assert.throws(()=>media.inspectMP4(Buffer.from('not-video')));
  const input={contentId:item.id,accountId:account.id,kind:'image',media:[],mode:'direct',consent:true} as const;
  assert.throws(()=>media.validateMedia('instagram',input as any,[{url:'x',type:'image',mimeType:'image/png',bytes:10,width:1080,height:1080}],'Caption'),/JPEG/);
- assert.throws(()=>media.validateMedia('instagram',input as any,[{url:'x',type:'image',mimeType:'image/jpeg',bytes:10,width:100,height:100}],'Caption'),/width/);
+ assert.throws(()=>media.validateMedia('instagram',input as any,[{url:'x',type:'image',mimeType:'image/jpeg',bytes:10,width:1080,height:1920}],'Caption'),/9:16/);
 });
 test('signed provider media access expires and cannot authorize a different media item',()=>{
  process.env.APP_URL='https://app.test';const u=new URL(media.publicMediaUrl('asset'));assert.equal(media.validMediaSignature('asset',u.searchParams.get('expires')!,u.searchParams.get('signature')!),true);assert.equal(media.validMediaSignature('other',u.searchParams.get('expires')!,u.searchParams.get('signature')!),false);assert.equal(media.validMediaSignature('asset','1','bad'),false);process.env.APP_URL='http://127.0.0.1:4100';

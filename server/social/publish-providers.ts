@@ -6,7 +6,7 @@ import { accessToken } from './credentials.js';
 import { graphRead, graphBase } from './accounts.js';
 import { headers, postJSON, request, ProviderError } from './http.js';
 import { loadSecret, saveSecret } from './store.js';
-import { publicMediaUrl, type PreparedMedia } from './media.js';
+import { instagramCopy, publicMediaUrl, type PreparedMedia } from './media.js';
 import type { PublishInput, PublishJob, PublishResult, SocialAccount } from './types.js';
 export class PublicationValidationError extends Error {}
 export type Persist=(result:PublishResult)=>Promise<void>;
@@ -39,6 +39,17 @@ async function transfer(url:string,token:string,data:Buffer|{file:string;start:n
  let r:Response;try{r=await fetch(url,{method,headers:{...extra,...(token?headers(token):{})},body,redirect:'error',signal:AbortSignal.timeout(Buffer.isBuffer(data)?120_000:600_000),...(Buffer.isBuffer(data)?{}:{duplex:'half'})} as RequestInit);}catch{throw new ProviderError(0,'transfer_unknown');}
  if(!r.ok)throw new ProviderError(r.status,'transfer_failed',r.status>=500);
  return r;
+}
+/**
+ * Create an Instagram image container from the original file, as Meta's own tools do. A container is not a post, so when
+ * Instagram refuses the shape (36003 / 2207009) it is safe to ask once more with a copy inside its documented range.
+ */
+async function instagramImage(path:string,token:string,contentId:string,m:PreparedMedia,fields:Record<string,unknown>) {
+ try{return await graphPost(path,token,{...fields,image_url:publicMediaUrl(m.id)});}
+ catch(e){
+  if(!(e instanceof ProviderError)||e.code!=='36003'&&!e.detail.includes('subcode 2207009'))throw e;
+  return graphPost(path,token,{...fields,image_url:publicMediaUrl((await instagramCopy(contentId,m)).id)});
+ }
 }
 function facebookStoryResult(response: Record<string, any>): PublishResult {
  if(response.success!==true||!(typeof response.post_id==='string'&&response.post_id||Number.isSafeInteger(response.post_id)))return {state:'unknown',phase:'facebook_story',error:'Facebook did not confirm the Story ID.'};
@@ -92,9 +103,9 @@ export async function submit(account:SocialAccount,input:PublishInput,caption:st
   }
   const children:string[]=[];
   if(input.kind==='carousel') for(const m of media) {
-   const c=await graphPost(`${id}/media`,token,{...(m.type==='video'?{video_url:publicMediaUrl(m.id),media_type:'VIDEO'}:{image_url:publicMediaUrl(m.id)}),is_carousel_item:true});children.push(remoteId(c.id));
+   const c=m.type==='video'?await graphPost(`${id}/media`,token,{video_url:publicMediaUrl(m.id),media_type:'VIDEO',is_carousel_item:true}):await instagramImage(`${id}/media`,token,input.contentId,m,{is_carousel_item:true});children.push(remoteId(c.id));
   }
-  const m=media[0];const r=await graphPost(`${id}/media`,token,{caption,...(children.length?{media_type:'CAROUSEL',children:children.join(',')}:m.type==='video'?{media_type:'REELS',video_url:publicMediaUrl(m.id),...(cover?{cover_url:publicMediaUrl(cover.id)}:input.videoCoverTimestampMs!==undefined?{thumb_offset:input.videoCoverTimestampMs}:{})}:{image_url:publicMediaUrl(m.id)})});
+  const m=media[0];const r=!children.length&&m.type==='image'?await instagramImage(`${id}/media`,token,input.contentId,m,{caption}):await graphPost(`${id}/media`,token,{caption,...(children.length?{media_type:'CAROUSEL',children:children.join(',')}:{media_type:'REELS',video_url:publicMediaUrl(m.id),...(cover?{cover_url:publicMediaUrl(cover.id)}:input.videoCoverTimestampMs!==undefined?{thumb_offset:input.videoCoverTimestampMs}:{})})});
   const container=remoteId(r.id);await persist({state:'processing',remoteId:container,phase:'instagram_container'});return {state:'processing',remoteId:container,phase:'instagram_container'};
  }
  if(account.provider==='tiktok') {
