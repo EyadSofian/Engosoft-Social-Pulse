@@ -2,6 +2,7 @@ import { CampaignPicker } from '../../features/campaigns/Campaigns';
 import { ScheduleComposer } from '../../features/schedule/ScheduleComposer';
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, CalendarDays, Check, Coins, Film, GraduationCap, ImagePlus, Layers, LayoutTemplate, Plus, Send, Sparkles, Upload, Wand2, X } from 'lucide-react';
+import { uploadReady, UPLOAD_MAX_WIDTH, type UploadImage } from '../../lib/upload-image';
 import { CAROUSEL_MAX_WIDTH, carouselIssues, MAX_UPLOAD_IMAGES, uploadedCreative } from '../../domain/upload-carousel';
 import { CaptionsEditor, type Captions } from '../../features/content/CaptionsEditor';
 import { PublishHere, SavedHere } from '../../features/publishing/PublishHere';
@@ -57,23 +58,9 @@ const asDataUrl = (file: Blob) => new Promise<string>((resolve, reject) => {
   const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file);
 });
 /** A picked image with its size, read once so the carousel checks and the upload need no second decode. */
-interface UploadImage { name: string; dataUrl: string; width: number; height: number }
 async function readImage(file: File): Promise<UploadImage> {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
   try { return { name: file.name, dataUrl: await asDataUrl(file), width: bitmap.width, height: bitmap.height }; } finally { bitmap.close(); }
-}
-/** A carousel image no wider than Instagram takes; narrower images are sent unchanged. */
-async function fitWidth(image: UploadImage, max: number): Promise<string> {
-  if (image.width <= max) return image.dataUrl;
-  const bitmap = await createImageBitmap(await (await fetch(image.dataUrl)).blob(), { imageOrientation: 'from-image' });
-  try {
-    const canvas = Object.assign(document.createElement('canvas'), { width: max, height: Math.round((image.height * max) / image.width) });
-    const context = canvas.getContext('2d');
-    if (!context) return image.dataUrl;
-    context.fillStyle = '#ffffff'; context.fillRect(0, 0, canvas.width, canvas.height);
-    context.imageSmoothingQuality = 'high'; context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/jpeg', 0.95);
-  } finally { bitmap.close(); }
 }
 function detectPlatforms(prompt: string): CreativePlatform[] {
   const text = prompt.toLowerCase();
@@ -540,6 +527,8 @@ function UploadMode() {
     return planned.length ? planned : ['facebook', 'instagram'];
   });
   const [busy, setBusy] = useState('');
+  /** Which image is on its way to the server, 0 when none is. */
+  const [sending, setSending] = useState(0);
   const [message, setMessage] = useState('');
   /** The saved post: saving again updates it instead of making a second one. */
   const [created, setCreated] = useState<string | null>(null);
@@ -573,8 +562,13 @@ function UploadMode() {
     const carousel = images.length > 1;
     const urls = uploaded ?? [];
     // One at a time, so a carousel never sends ten large images at once; a retry skips those already sent.
-    for (const image of images.slice(urls.length)) urls.push((await api<{ url: string }>('/api/uploads', { body: { dataUrl: carousel ? await fitWidth(image, CAROUSEL_MAX_WIDTH) : image.dataUrl } })).url);
-    setUploaded(urls);
+    try {
+      for (const image of images.slice(urls.length)) {
+        setSending(urls.length + 1);
+        const dataUrl = await uploadReady(image, carousel ? CAROUSEL_MAX_WIDTH : UPLOAD_MAX_WIDTH);
+        urls.push((await api<{ url: string }>('/api/uploads', { body: { dataUrl }, timeoutMs: 150_000, attempts: 2 })).url);
+      }
+    } finally { setSending(0); setUploaded(urls); }
     const item = await api<{ id: string }>('/api/content', { body: { ...takePostPlan(), title: title.trim(), channels: platforms, captions: text, creative: uploadedCreative(urls, images) } });
     setCreated(item.id);
     return item.id;
@@ -622,6 +616,7 @@ function UploadMode() {
           : <p className="u-sm u-muted">{t('Choose a platform to write its caption.', 'اختار منصة علشان تكتب نصها.')}</p>}
       </div>
       {issues.map((issue) => <p key={issue.en} className="u-sm create-upload__note">{t(issue.en, issue.ar)}</p>)}
+      {sending > 0 && <p role="status" className="u-sm u-muted">{images.length > 1 ? t(`Uploading image ${sending} of ${images.length}. Keep this page open.`, `بنرفع صورة ${sending} من ${images.length}. سيب الصفحة مفتوحة.`) : t('Uploading the image. Keep this page open.', 'بنرفع الصورة. سيب الصفحة مفتوحة.')}</p>}
       {message && <p role="alert" className="creative-home__error">{message}</p>}
       <div className="create-upload__actions">
         {publisher
