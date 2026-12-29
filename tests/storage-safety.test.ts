@@ -15,7 +15,7 @@ const media = await import('../server/social/media');
 await import('../server/workspace'); await import('../server/social/store');
 const auth = await import('../server/auth');
 const { db, initDb } = await import('../server/db');
-const { reserveStorage, storageInventory, GiB, MiB } = await import('../server/storage');
+const { reserveStorage, storageInventory, storageLimits, GiB, MiB } = await import('../server/storage');
 const { attachVideoStream, inspectMP4File } = await import('../server/social/video-upload');
 const { retentionPolicy, retentionPreview, runStorageMaintenance, restoreMediaAsset } = await import('../server/storage-retention');
 const { setSetting } = await import('../server/settings');
@@ -77,6 +77,10 @@ test('an interrupted upload cleans up and concurrent video uploads are rejected 
   await assert.rejects(attachVideoStream(await content(), Readable.from([mp4()]), mp4().length), (e: any) => e.status === 429);
   stream.destroy(new Error('client disconnected')); await pending;
   assert.deepEqual(await readdir(join(root, 'social', '.incoming')), []);
+});
+test('the default file limit uses the 50 GB volume and still leaves the disk reserve', () => {
+  const { maxBytes, reserveBytes } = storageLimits();
+  assert.equal(maxBytes, 40 * GiB); assert.ok(maxBytes + reserveBytes < 45 * GiB);
 });
 test('quota reservations arbitrate concurrent writes and preserve the free-disk reserve', async () => {
   const inventory = await storageInventory(true);

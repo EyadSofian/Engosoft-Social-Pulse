@@ -10,7 +10,8 @@ export class StorageError extends Error {
 const positive = (value: string | undefined, fallback: number) => {
   const n = Number(value); return Number.isFinite(n) && n > 0 ? n : fallback;
 };
-export const storageLimits = () => ({ maxBytes: positive(process.env.MEDIA_MAX_GB, 5) * GiB, reserveBytes: positive(process.env.MEDIA_RESERVE_GB, 1) * GiB });
+/** 40 GiB fits the 50 GB web volume with headroom; on a smaller disk the reserve stops writes first. */
+export const storageLimits = () => ({ maxBytes: positive(process.env.MEDIA_MAX_GB, 40) * GiB, reserveBytes: positive(process.env.MEDIA_RESERVE_GB, 1) * GiB });
 export interface StorageInventory { bytes: number; files: number; groups: Record<string, { bytes: number; files: number }>; totalBytes: number; freeBytes: number; checkedAt: string }
 let cached: { root: string; at: number; value: StorageInventory } | undefined;
 let scanning: Promise<StorageInventory> | undefined;
