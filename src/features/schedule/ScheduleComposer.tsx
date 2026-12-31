@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { CalendarRange, Download, FileSpreadsheet, Plus, RefreshCw, Send, Trash2, Upload } from 'lucide-react';
+import { CalendarRange, Download, FileSpreadsheet, ImagePlus, Plus, RefreshCw, Send, Trash2, Upload } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ChannelIcon } from '../../components/data-display/ChannelIcon';
 import { useI18n } from '../../i18n/I18nProvider';
@@ -7,6 +7,7 @@ import { channelName } from '../../i18n/labels';
 import { api, errorMessage, request } from '../../lib/api';
 import { useRouter } from '../../app/router/router';
 import { takePostPlan } from '../content/postPlan';
+import { CoverPhotoDialog, useScheduleCover } from '../template-cover/CoverPhotoDialog';
 
 /**
  * The monthly course schedule post ("جدول مواعيد دوراتنا خلال شهر …"): rows from the operations sheet (CSV/XLSX)
@@ -44,6 +45,10 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
   const [formats, setFormats] = useState<Format[]>(['feed', 'square']);
   /** The photo cover with the month as page 1 (on by default, as in the designers' set). */
   const [cover, setCover] = useState(true);
+  /** The person's own cover photo; null keeps the designers' desk photo. */
+  const [coverPhoto, setCoverPhoto] = useState<string | null>(null);
+  const [coverOpen, setCoverOpen] = useState(false);
+  const ownCover = useScheduleCover(coverPhoto, highlight, Boolean(coverPhoto));
   const [month, setMonth] = useState(nextMonth);
   const [channels, setChannels] = useState<ScheduleChannel[]>(['facebook', 'instagram']);
   const [pages, setPages] = useState<Pages | null>(null);
@@ -87,13 +92,19 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
   };
   const edit = (index: number, patch: Partial<ScheduleRow>) => { setRows((list) => list.map((row, i) => (i === index ? { ...row, ...patch } : row))); setPages(null); };
   const ready = rows.filter((row) => row.course.trim() && row.date && row.time);
-  const render = async () => {
+  const render = async (withPhoto = coverPhoto) => {
     if (!ready.length) { setError(t('Add at least one course with a name, date and time.', 'أضف دورة واحدة على الأقل باسمها وتاريخها ووقتها.')); return; }
     if (!formats.length) { setError(t('Choose at least one size.', 'اختر مقاسًا واحدًا على الأقل.')); return; }
     setBusy('render'); setError('');
-    try { setPages((await api<{ pages: Pages }>('/api/schedule/render', { body: { rows: ready, formats, title, highlight, defaultCity, cover } })).pages); }
+    try { setPages((await api<{ pages: Pages }>('/api/schedule/render', { body: { rows: ready, formats, title, highlight, defaultCity, cover, ...(withPhoto ? { coverPhoto: withPhoto } : {}) } })).pages); }
     catch (reason) { setError(errorMessage(reason, t('The schedule could not be drawn.', 'تعذّر رسم الجدول.'))); }
     setBusy('');
+  };
+  /** Picking a photo also turns the cover page on, and redraws the pages when they are already on screen. */
+  const applyCoverPhoto = (photo: string | null) => {
+    if (photo === coverPhoto && cover) return;
+    setCoverPhoto(photo); setCover(true);
+    if (pages && cover) void render(photo); else setPages(null);
   };
   const createPost = async () => {
     if (!pages) return;
@@ -108,7 +119,7 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
     try {
       const item = await api<{ id: string }>('/api/content', { body: {
         ...takePostPlan(), title: postTitle.trim() || `${title} ${highlight}`.trim(), channels, captions: caption.trim() ? Object.fromEntries(channels.map((c) => [c, caption.trim()])) : {},
-        creative: { requestId: 'schedule', directionId: 'schedule', imageUrl: first, directionName: t('Course schedule', 'جدول مواعيد الدورات'), sizes, pages, schedule: { title, highlight, defaultCity, cover, rows: ready } },
+        creative: { requestId: 'schedule', directionId: 'schedule', imageUrl: first, directionName: t('Course schedule', 'جدول مواعيد الدورات'), sizes, pages, schedule: { title, highlight, defaultCity, cover, ...(coverPhoto ? { coverPhoto } : {}), rows: ready } },
       } });
       navigate(`/content/${item.id}`);
     } catch (reason) { setError(errorMessage(reason, t('The post could not be created.', 'تعذّر إنشاء المنشور.'))); }
@@ -142,7 +153,7 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
           <a className="ui-btn ui-btn--ghost ui-btn--sm" href={REFERENCE.sheet} download><Download size={14} /> {t('December sheet', 'شيت ديسمبر')}</a>
         </span>
       </div>
-      <div className="schedule__reference-pages">{REFERENCE.pages.map((url, i) => <a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} alt={t(`December page ${i + 1}`, `ديسمبر صفحة ${i + 1}`)} loading="lazy" /></a>)}</div>
+      <div className="schedule__reference-pages">{REFERENCE.pages.map((url, i) => i === 0 ? <button key={url} type="button" className="cover-photo__open" onClick={() => setCoverOpen(true)}><img src={(coverPhoto && ownCover) || url} alt={t('Cover page', 'صفحة الغلاف')} /><span><ImagePlus size={14} /> {t('Change the photo', 'غيّر الصورة')}</span></button> : <a key={url} href={url} target="_blank" rel="noreferrer"><img src={url} alt={t(`December page ${i + 1}`, `ديسمبر صفحة ${i + 1}`)} loading="lazy" /></a>)}</div>
     </section>
     <p className="u-xs u-muted">{t('Columns: Course Name, Type (Online/Offline), Start Date, Start Time KSA, City (optional). Arabic headers work too.', 'الأعمدة: Course Name، Type (Online/Offline)، Start Date، Start Time KSA، City (اختياري). العناوين بالعربي بتشتغل كمان.')}</p>
     {problems.length > 0 && <ul className="schedule__problems" role="alert">{problems.slice(0, 8).map((p) => <li key={p}>{p}</li>)}{problems.length > 8 && <li>{t(`…and ${problems.length - 8} more`, `…و${problems.length - 8} غيرهم`)}</li>}</ul>}
@@ -179,13 +190,18 @@ export function ScheduleComposer({ onClose }: { onClose: () => void }) {
       <span>{t('Cover page with the month first', 'صفحة غلاف بالشهر في الأول')}<small>{t('The calendar photo with the month name, before the tables.', 'صورة النتيجة واسم الشهر، قبل الجداول.')}</small></span>
     </button>
 
+    {cover && <div className="cover-photo__row"><img src={(coverPhoto && ownCover) || REFERENCE.pages[0]} alt="" /><Button variant="secondary" size="sm" icon={<ImagePlus size={15} />} onClick={() => setCoverOpen(true)}>{t('Change the cover photo', 'غيّر صورة الغلاف')}</Button></div>}
+    <CoverPhotoDialog kind="schedule" open={coverOpen} onClose={() => setCoverOpen(false)} value={coverPhoto} onUse={applyCoverPhoto} highlight={highlight} />
+
     {error && <p role="alert" className="creative-home__error">{error}</p>}
     <div className="u-row"><Button variant="primary" busy={busy === 'render'} onClick={() => void render()}>{pages ? t('Draw again', 'ارسم تاني') : t(`Preview the posts (${ready.length} courses)`, `اعرض البوستات (${ready.length} دورة)`)}</Button></div>
 
     {pages && <div className="schedule__pages">
       {FORMATS.filter((f) => pageCount(pages[f.value])).map((f) => <div key={f.value}>
         <h3>{t(f.en, f.ar)} <small dir="ltr">{f.size}</small> · {t(`${pageCount(pages[f.value])} posts`, `${pageCount(pages[f.value])} بوست`)}</h3>
-        <div className="schedule__strip">{pages[f.value]!.map((url, i) => <figure key={url}><a href={url} target="_blank" rel="noreferrer"><img src={url} alt={t(`Page ${i + 1}`, `صفحة ${i + 1}`)} data-format={f.value} /></a><figcaption><span>{t(`Page ${i + 1}`, `صفحة ${i + 1}`)}</span><a href={url} download={`engosoft-schedule-${f.value}-${i + 1}.png`}><Download size={13} /> PNG</a></figcaption></figure>)}</div>
+        <div className="schedule__strip">{pages[f.value]!.map((url, i) => <figure key={url}>{cover && i === 0
+          ? <button type="button" className="cover-photo__open" disabled={busy === 'render'} onClick={() => setCoverOpen(true)}><img src={url} alt={t('Cover page', 'صفحة الغلاف')} data-format={f.value} /><span><ImagePlus size={14} /> {t('Change the photo', 'غيّر الصورة')}</span></button>
+          : <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={t(`Page ${i + 1}`, `صفحة ${i + 1}`)} data-format={f.value} /></a>}<figcaption><span>{t(`Page ${i + 1}`, `صفحة ${i + 1}`)}</span><a href={url} download={`engosoft-schedule-${f.value}-${i + 1}.png`}><Download size={13} /> PNG</a></figcaption></figure>)}</div>
       </div>)}
       <div className="schedule__post">
         <div className="schedule__channels" role="group" aria-label={t('Platforms', 'المنصات')}>{CHANNELS.map((c) => <button key={c} type="button" aria-pressed={channels.includes(c)}

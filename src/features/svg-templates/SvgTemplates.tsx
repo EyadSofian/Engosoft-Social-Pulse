@@ -20,6 +20,8 @@ import { PublishHere } from '../publishing/PublishHere';
 import { courseFacts } from '../creative-studio/creativeRequest';
 import { LogoChoice } from '../creative-studio/LogoChoice';
 import { referenceLogoOf } from '../../domain/reference-logos';
+import { hasCoverPhoto } from '../../domain/cover-photo';
+import { CoverPhotoDialog } from '../template-cover/CoverPhotoDialog';
 import type { BrandKitId } from '../../domain/brand-kits';
 
 /** The platforms of the plan row a post is being made for, when there is one. */
@@ -295,7 +297,7 @@ const storedValues = (template: SvgTemplate, values: Record<string, string>) =>
  * Template → post: fill the fields, pick platforms, get captions, export the PNG in the browser and send the post
  * into the pipeline. With `contentId`, saves a new version of an existing template post instead.
  */
-interface ComposerProps { template: SvgTemplate; initialValues?: Record<string, string>; contentId?: string; initialChannels?: CreativePlatform[]; initialImageUrl?: string; initialFormat?: TemplateFormat; initialContext?: string; initialPreset?: string; initialIdea?: string; initialDirection?: string; initialLogoKit?: BrandKitId; onClose?: () => void }
+interface ComposerProps { template: SvgTemplate; initialValues?: Record<string, string>; contentId?: string; initialChannels?: CreativePlatform[]; initialImageUrl?: string; initialFormat?: TemplateFormat; initialContext?: string; initialPreset?: string; initialIdea?: string; initialDirection?: string; initialLogoKit?: BrandKitId; initialPhoto?: string; onClose?: () => void }
 export function TemplateComposer(props: ComposerProps) {
   return props.template.sourceImage ? <ReferenceComposer {...props} /> : <SvgTemplateComposer {...props} />;
 }
@@ -319,8 +321,8 @@ const DIRECTION_PICKS: [string, string][] = [
 ];
 type ReferenceJob = { status: string; result?: { imageUrl: string; values?: Record<string, string>; caption?: string; logoKit?: BrandKitId }; error?: string };
 /** What a design request was made from, kept until its job comes back so the result is matched to it. */
-interface PendingRender { idea: string; direction: string; fresh: boolean; values: Record<string, string>; format: TemplateFormat; presetId: string }
-const signatureOf = (input: { idea: string; direction: string; values: Record<string, string>; format: TemplateFormat; presetId: string }) => JSON.stringify({ idea: input.idea.trim(), direction: input.direction.trim(), values: input.values, format: input.format, presetId: input.presetId });
+interface PendingRender { idea: string; direction: string; fresh: boolean; values: Record<string, string>; format: TemplateFormat; presetId: string; photo?: string | null }
+const signatureOf = (input: { idea: string; direction: string; values: Record<string, string>; format: TemplateFormat; presetId: string; photo?: string | null }) => JSON.stringify({ idea: input.idea.trim(), direction: input.direction.trim(), values: input.values, format: input.format, presetId: input.presetId, photo: input.photo || undefined });
 
 /**
  * A post in the look of a library reference design, from one idea: the AI writes every line the design needs (and
@@ -328,7 +330,7 @@ const signatureOf = (input: { idea: string; direction: string; values: Record<st
  * logo by default, or the other one. The written words fold under "edit by hand"; a later design uses them as they
  * are until the idea changes.
  */
-function ReferenceComposer({ template, initialValues, contentId, initialChannels, initialImageUrl, initialFormat, initialContext, initialPreset, initialIdea, initialDirection, initialLogoKit, onClose }: ComposerProps) {
+function ReferenceComposer({ template, initialValues, contentId, initialChannels, initialImageUrl, initialFormat, initialContext, initialPreset, initialIdea, initialDirection, initialLogoKit, initialPhoto, onClose }: ComposerProps) {
   const { t } = useI18n();
   const publisher = useAuth().can('content.publish');
   const [publishing, setPublishing] = useState<string | null>(null);
@@ -348,6 +350,10 @@ function ReferenceComposer({ template, initialValues, contentId, initialChannels
   /** The reference's own logo: a new design starts on it; a saved post keeps the one it was made with. */
   const ownLogo = referenceLogoOf(template.sourceImage)?.kit;
   const [logoKit, setLogoKit] = useState<BrandKitId>(saved.logoKit ?? initialLogoKit ?? (contentId ? 'official' : ownLogo ?? 'official'));
+  /** The person's own cover photo, for designs that have one (the quiz); null leaves the picture to the AI. */
+  const swappable = hasCoverPhoto(template.sourceImage);
+  const [photo, setPhoto] = useState<string | null>(saved.photo ?? initialPhoto ?? null);
+  const [photoOpen, setPhotoOpen] = useState(false);
   const [format, setFormat] = useState<TemplateFormat>(saved.format ?? initialFormat ?? template.format);
   const [channels, setChannels] = useState<CreativePlatform[]>(initialChannels ?? plannedChannels() ?? saved.channels ?? ['instagram', 'facebook']);
   const [presetId, setPresetId] = useState<string>(saved.presetId ?? initialPreset ?? '');
@@ -364,15 +370,15 @@ function ReferenceComposer({ template, initialValues, contentId, initialChannels
   const pending = useRef<PendingRender | null>(saved.pending ?? null);
   const [change, setChange] = useState('');
   const savedSignature = useRef<string>(saved.savedSignature ?? '');
-  const [renderedFor, setRenderedFor] = useState<string>(saved.renderedFor ?? (initialImageUrl ? signatureOf({ idea: startIdea, direction: initialDirection ?? '', values: initialValues ?? {}, format: initialFormat ?? template.format, presetId: initialPreset ?? '' }) : ''));
+  const [renderedFor, setRenderedFor] = useState<string>(saved.renderedFor ?? (initialImageUrl ? signatureOf({ idea: startIdea, direction: initialDirection ?? '', values: initialValues ?? {}, format: initialFormat ?? template.format, presetId: initialPreset ?? '', photo: initialPhoto }) : ''));
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
-  const signature = signatureOf({ idea, direction, values, format, presetId });
+  const signature = signatureOf({ idea, direction, values, format, presetId, photo });
   const current = Boolean(imageUrl && renderedFor === signature);
   /** A changed idea writes new words; the same idea keeps the words on screen (the person may have edited them). */
   const fresh = idea.trim().length > 0 && idea.trim() !== writtenFor;
   const ready = fresh ? idea.trim().length >= 8 : Boolean(values.title?.trim()) || idea.trim().length >= 8;
-  useEffect(() => { try { sessionStorage.setItem(draftKey, JSON.stringify({ idea, direction, writtenFor, values, course, logoKit, format, presetId, channels, caption, aiCaption: aiCaption.current, imageUrl, jobId, jobKind, pending: pending.current, versions, renderedFor, createdId, savedSignature: savedSignature.current })); } catch { /* Private storage: the current session still works. */ } }, [draftKey, idea, direction, writtenFor, values, course, logoKit, format, presetId, channels, caption, imageUrl, jobId, jobKind, versions, renderedFor, createdId]);
+  useEffect(() => { try { sessionStorage.setItem(draftKey, JSON.stringify({ idea, direction, writtenFor, values, course, logoKit, photo, format, presetId, channels, caption, aiCaption: aiCaption.current, imageUrl, jobId, jobKind, pending: pending.current, versions, renderedFor, createdId, savedSignature: savedSignature.current })); } catch { /* Private storage: the current session still works. */ } }, [draftKey, idea, direction, writtenFor, values, course, logoKit, photo, format, presetId, channels, caption, imageUrl, jobId, jobKind, versions, renderedFor, createdId]);
   useEffect(() => {
     if (!jobId) return;
     let alive = true;
@@ -389,7 +395,7 @@ function ReferenceComposer({ template, initialValues, contentId, initialChannels
             const next = words ?? request.values;
             setValues(next);
             if (request.fresh) setWrittenFor(request.idea);
-            setRenderedFor(signatureOf({ idea: request.idea, direction: request.direction, values: next, format: request.format, presetId: request.presetId }));
+            setRenderedFor(signatureOf({ idea: request.idea, direction: request.direction, values: next, format: request.format, presetId: request.presetId, photo: request.photo }));
             pending.current = null;
           }
           if (written) setCaption((now) => { if (now.trim() && now !== aiCaption.current) return now; aiCaption.current = written; return written; });
@@ -405,11 +411,11 @@ function ReferenceComposer({ template, initialValues, contentId, initialChannels
     if (!ready) { setError(t('Write the idea of the post in a sentence or two.', 'اكتب فكرة المنشور في جملة أو اتنين.')); return; }
     setBusy('generate'); setError('');
     try {
-      const request: PendingRender = { idea: idea.trim(), direction: direction.trim(), fresh, values: fresh ? {} : values, format, presetId };
+      const request: PendingRender = { idea: idea.trim(), direction: direction.trim(), fresh, values: fresh ? {} : values, format, presetId, photo };
       const facts = course ? [`الدورة: ${course.name}`, course.facts].filter(Boolean).join('\n') : '';
       const body = fresh
-        ? { idea: request.idea, facts, values: {}, direction: request.direction, format, logoKit, ...(presetId ? { outputPreset: presetId } : {}) }
-        : { values, context: request.idea.slice(0, 800), direction: request.direction, format, logoKit, ...(presetId ? { outputPreset: presetId } : {}) };
+        ? { idea: request.idea, facts, values: {}, direction: request.direction, format, logoKit, ...(photo ? { photo } : {}), ...(presetId ? { outputPreset: presetId } : {}) }
+        : { values, context: request.idea.slice(0, 800), direction: request.direction, format, logoKit, ...(photo ? { photo } : {}), ...(presetId ? { outputPreset: presetId } : {}) };
       const result = await api<{ jobId: string }>(`/api/svg-templates/${template.id}/render`, { body });
       pending.current = request;
       // A new design starts a new set of versions: an older one may carry other words.
@@ -451,7 +457,7 @@ function ReferenceComposer({ template, initialValues, contentId, initialChannels
     if (!current || busy || jobId) return;
     setBusy(send ? 'send' : 'save'); setError('');
     try {
-      const svgTemplate = { id: template.id, values, format, context: idea.trim().slice(0, 800), idea: idea.trim().slice(0, 2000), ...(direction.trim() ? { direction: direction.trim().slice(0, 1000) } : {}), logoKit, ...(presetId ? { outputPreset: presetId } : {}) };
+      const svgTemplate = { id: template.id, values, format, context: idea.trim().slice(0, 800), idea: idea.trim().slice(0, 2000), ...(direction.trim() ? { direction: direction.trim().slice(0, 1000) } : {}), logoKit, ...(photo ? { photo } : {}), ...(presetId ? { outputPreset: presetId } : {}) };
       const title = (values.title || idea.trim() || template.name).slice(0, 300);
       const stamp = `${signature}|${imageUrl}`;
       let id = createdId;
@@ -475,10 +481,14 @@ function ReferenceComposer({ template, initialValues, contentId, initialChannels
   const wordFields = template.fields.filter((field) => field.type !== 'image');
   const hasWords = wordFields.some((field) => values[field.key]?.trim());
   const working = Boolean(jobId || busy);
+  const preview = <TemplatePreview template={imageUrl ? { ...template, sourceImage: imageUrl, width: preset?.width ?? (format === 'landscape' ? 1200 : 1080), height: preset?.height ?? (format === 'story' ? 1920 : format === 'square' ? 1080 : format === 'landscape' ? 630 : 1350) } : template} className="tpl-composer__preview" />;
   return <div className="tpl-composer">
     <div className="tpl-composer__stage">
       <span className="tpl-reference-label">{imageUrl ? t('Your generated design', 'تصميمك المولّد') : t('Visual reference', 'المرجع البصري')}</span>
-      <TemplatePreview template={imageUrl ? { ...template, sourceImage: imageUrl, width: preset?.width ?? (format === 'landscape' ? 1200 : 1080), height: preset?.height ?? (format === 'story' ? 1920 : format === 'square' ? 1080 : format === 'landscape' ? 630 : 1350) } : template} className="tpl-composer__preview" />
+      {swappable && !jobId
+        ? <button type="button" className="cover-photo__open" disabled={working} onClick={() => setPhotoOpen(true)}>{preview}<span><ImagePlus size={14} /> {t('Change the photo', 'غيّر الصورة')}</span></button>
+        : preview}
+      {swappable && <CoverPhotoDialog kind="quiz" open={photoOpen} onClose={() => setPhotoOpen(false)} value={photo} onUse={setPhoto} />}
       {imageUrl && <a href={template.sourceImage} target="_blank" rel="noreferrer" className="ui-link">{t('Compare with the reference', 'قارن بالمرجع')}</a>}
       {jobId && <p role="status"><Loader2 size={15} className="creative-job__spin" /> {jobKind === 'edit' ? t('Applying your change; the layout and copy stay…', 'جارٍ تنفيذ التعديل مع الحفاظ على التوزيع والنص…') : pending.current?.fresh ? t('Writing the words from your idea, then drawing the design in this look…', 'بيكتب الكلام من فكرتك، وبعدين بيرسم التصميم بنفس الشكل ده…') : t('Creating new artwork in this visual family…', 'جارٍ توليد تصميم جديد من نفس العائلة البصرية…')}</p>}
       {versions.length > 1 && <div className="tpl-versions" role="radiogroup" aria-label={t('Versions', 'النسخ')}>
@@ -515,6 +525,7 @@ function ReferenceComposer({ template, initialValues, contentId, initialChannels
           setIdea((now) => now.trim() ? now : picked.course);
           setCoursePanel(false);
         }} /></div>}
+        {swappable && <div className="cover-photo__row"><img src={photo ?? template.sourceImage ?? ''} alt="" /><Button variant="secondary" size="sm" icon={<ImagePlus size={15} />} onClick={() => setPhotoOpen(true)}>{t('Change the cover photo', 'غيّر صورة الغلاف')}</Button><small className="u-muted">{photo ? t('Your photo goes on the next design.', 'صورتك هتتحط في التصميم الجاي.') : t('Without one, AI draws a new picture.', 'من غيرها، الذكاء الاصطناعي بيرسم صورة جديدة.')}</small></div>}
         <LogoChoice value={logoKit} own={ownLogo} onChange={(kit) => void pickLogo(kit)} disabled={working} />
         <PublishingPresetPicker value={presetId} format={format} onFormatChange={setFormat} onChange={id => {
           setPresetId(id);
@@ -544,7 +555,7 @@ function ReferenceComposer({ template, initialValues, contentId, initialChannels
         <Button variant="secondary" icon={<Wand2 size={15} />} disabled={change.trim().length < 3 || working} busy={busy === 'edit'} onClick={() => void applyChange()}>{t('Apply the change', 'نفّذ التعديل')}</Button>
         <small className="u-muted">{t('Keeps the layout, your copy and the logo; changes only what you ask. Each change uses one image. Earlier versions stay above to pick from.', 'يحافظ على التوزيع ونصك والشعار، ويغيّر ما تطلبه فقط. كل تعديل يستهلك صورة واحدة، والنسخ السابقة تبقى فوق للاختيار.')}</small>
       </div>}
-      {imageUrl && !current && !jobId && <p className="u-sm u-muted">{t('The idea or the words changed. Design it again before saving.', 'الفكرة أو الكلام اتغيّر؛ صمّمه تاني قبل الحفظ.')}</p>}
+      {imageUrl && !current && !jobId && <p className="u-sm u-muted">{t('The idea, the words or the photo changed. Design it again before saving.', 'الفكرة أو الكلام أو الصورة اتغيّروا؛ صمّمه تاني قبل الحفظ.')}</p>}
       <div className="tpl-composer__actions"><Button variant="primary" disabled={!current || working || !channels.length} busy={busy === 'send'} onClick={() => void save(!contentId)}><Send size={15} />{contentId ? t('Save a new version', 'احفظ نسخة جديدة') : publisher ? t('Save and publish', 'احفظ وانشر') : t('Send to the publisher', 'ابعته للمسؤول عن النشر')}</Button>{!contentId && <Button variant="secondary" disabled={!current || working || !channels.length} onClick={() => void save(false)}>{t('Save draft', 'احفظ مسودة')}</Button>}{current && <a href={imageUrl} download className="ui-link">PNG</a>}</div>
       {error && <p role="alert" className="creative-home__error">{error}</p>}
       <PublishHere contentId={publishing} onClose={() => setPublishing(null)} />

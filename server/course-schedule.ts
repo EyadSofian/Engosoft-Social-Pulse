@@ -21,6 +21,8 @@ import { requirePermission, requireUser } from './auth.js';
 import { measureText, outlineLine, type TextStyle } from './creative-intelligence/typography/text-outline.js';
 import { readOdooSchedule, type ScheduleEntry } from './odoo.js';
 import { mediaDir } from './paths.js';
+import { COVER_PHOTO_URL } from '../src/domain/cover-photo.js';
+import { readCoverPhoto } from './template-cover.js';
 
 export type ScheduleMode = 'online' | 'offline';
 export interface ScheduleRow { course: string; date: string; time: string; mode: ScheduleMode; city: string }
@@ -486,10 +488,13 @@ const COVER_SHIFTS: Record<ScheduleFormat, { photo: number; title: number; logo:
 /** The month for the white strip: «شهر ديسمبر» → «ديسمبر». */
 const coverMonth = (highlight: string) => highlight.replace(/^\s*شهر\s+/, '').trim();
 
-export async function renderScheduleCover(input: { format: ScheduleFormat; highlight: string }): Promise<Buffer> {
+/** `photo` is the person's own cover photo (an upload URL) in place of the designers' desk photo. */
+export async function renderScheduleCover(input: { format: ScheduleFormat; highlight: string; photo?: string }): Promise<Buffer> {
   const { width: W, height: H } = SCHEDULE_FORMATS[input.format];
   const shift = COVER_SHIFTS[input.format];
-  const photo = await sharp(ASSET(COVER.photo)).toBuffer();
+  const photo = input.photo
+    ? await sharp(readCoverPhoto(input.photo)).resize(1080, 1350, { fit: 'cover' }).flatten({ background: '#fff' }).png().toBuffer()
+    : await sharp(ASSET(COVER.photo)).toBuffer();
   let plate: Buffer;
   if (input.format === 'story') {
     const fill = await sharp(photo).resize(W, H, { fit: 'cover' }).blur(40).modulate({ brightness: 0.7 }).toBuffer();
@@ -536,13 +541,13 @@ export async function renderScheduleCover(input: { format: ScheduleFormat; highl
 }
 
 /** Renders every page of a schedule in each requested format: the cover first (unless turned off), then the tables. */
-export async function renderSchedule(input: Omit<SchedulePageInput, 'format'> & { formats: ScheduleFormat[]; cover?: boolean }): Promise<Record<ScheduleFormat, Buffer[]>> {
+export async function renderSchedule(input: Omit<SchedulePageInput, 'format'> & { formats: ScheduleFormat[]; cover?: boolean; coverPhoto?: string }): Promise<Record<ScheduleFormat, Buffer[]>> {
   const out = {} as Record<ScheduleFormat, Buffer[]>;
   const highlight = (input.highlight ?? monthHighlight(input.rows)).trim();
   for (const format of input.formats) {
     const pages = paginate([...input.rows].sort(byDate), format);
     const tables = await Promise.all(pages.map((rows, i) => renderSchedulePage({ ...input, rows, format, closing: i === pages.length - 1 })));
-    out[format] = input.cover === false ? tables : [await renderScheduleCover({ format, highlight }), ...tables];
+    out[format] = input.cover === false ? tables : [await renderScheduleCover({ format, highlight, photo: input.coverPhoto }), ...tables];
   }
   return out;
 }
@@ -552,7 +557,7 @@ export async function renderSchedule(input: Omit<SchedulePageInput, 'format'> & 
 const rowSchema = z.object({ course: z.string().trim().min(1).max(120), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), mode: z.enum(['online', 'offline']), city: z.string().trim().max(40).default('') });
 const renderRequest = z.object({
   rows: z.array(rowSchema).min(1).max(80), formats: z.array(z.enum(['feed', 'square', 'story'])).min(1).max(3),
-  title: z.string().trim().max(60).optional(), highlight: z.string().trim().max(40).optional(), defaultCity: z.string().trim().max(40).optional(), cover: z.boolean().optional(),
+  title: z.string().trim().max(60).optional(), highlight: z.string().trim().max(40).optional(), defaultCity: z.string().trim().max(40).optional(), cover: z.boolean().optional(), coverPhoto: z.string().regex(COVER_PHOTO_URL).optional(),
 });
 
 export function registerScheduleRoutes(app: express.Express) {
@@ -574,6 +579,16 @@ export function registerScheduleRoutes(app: express.Express) {
     if (odoo.status !== 'connected') return res.status(503).json({ error: odoo.message || 'Odoo غير متصل.' });
     const rows = scheduleFromOdoo(odoo.events, month, process.env.BUSINESS_TIME_ZONE?.trim() || 'Asia/Riyadh');
     res.json({ rows, highlight: monthHighlight(rows), errors: [] });
+  });
+  // The 4:5 cover alone, to see a photo on it before the pages are drawn; nothing is saved.
+  app.post('/api/schedule/cover', requireUser, requirePermission('design.templates'), async (req, res) => {
+    const parsed = z.object({ highlight: z.string().trim().max(40).default(''), photo: z.string().regex(COVER_PHOTO_URL).nullable().default(null) }).safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ error: 'اختر صورة صالحة للغلاف.' });
+    try {
+      const png = await renderScheduleCover({ format: 'feed', highlight: parsed.data.highlight, photo: parsed.data.photo ?? undefined });
+      const jpeg = await sharp(png).resize(720).jpeg({ quality: 88 }).toBuffer();
+      res.json({ image: `data:image/jpeg;base64,${jpeg.toString('base64')}` });
+    } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : 'تعذّر رسم الغلاف.' }); }
   });
   // Draws the pages and stores them as uploads, so they can become a post, a carousel or a download.
   app.post('/api/schedule/render', requireUser, requirePermission('design.templates'), async (req, res) => {
